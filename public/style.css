@@ -1,0 +1,543 @@
+/* ================= СТИЛИ ================= */
+* { box-sizing: border-box; margin: 0; padding: 0; }
+
+body {
+  font-family: Arial, sans-serif;
+  background: #f0f2f5;
+  min-height: 100vh;
+}
+
+/* Экраны */
+.screen { display: none; }
+.screen.active { display: flex; }
+
+/* Авторизация */
+#authScreen {
+  justify-content: center;
+  align-items: center;
+  min-height: 100vh;
+  background: linear-gradient(135deg, #1a73e8 0%, #0d47a1 100%);
+}
+
+.auth-card {
+  background: #fff;
+  border-radius: 12px;
+  padding: 40px;
+  width: 100%;
+  max-width: 400px;
+  box-shadow: 0 8px 32px rgba(0,0,0,0.2);
+}
+
+.auth-card h1 {
+  font-size: 22px;
+  text-align: center;
+  margin-bottom: 4px;
+  color: #1a73e8;
+}
+
+.auth-subtitle {
+  text-align: center;
+  color: #888;
+  margin-bottom: 24px;
+  font-size: 14px;
+}
+
+.auth-error {
+  background: #fce8e6;
+  color: #c5221f;
+  padding: 10px 14px;
+  border-radius: 8px;
+  margin-bottom: 16px;
+  font-size: 13px;
+}
+
+.form-group {
+  margin-bottom: 16px;
+}
+
+.form-group label {
+  display: block;
+  font-size: 13px;
+  font-weight: bold;
+  margin-bottom: 4px;
+  color: #555;
+}
+
+.form-group input {
+  width: 100%;
+  padding: 10px 12px;
+  border: 1px solid #ddd;
+  border-radius: 8px;
+  font-size: 14px;
+  outline: none;
+  transition: border-color 0.2s;
+}
+
+.form-group input:focus {
+  border-color: #1a73e8;
+}
+
+.btn-primary {
+  width: 100%;
+  padding: 10px;
+  background: #1a73e8;
+  color: #fff;
+  border: none;
+  border-radius: 8px;
+  font-size: 14px;
+  font-weight: bold;
+  cursor: pointer;
+  margin-top: 8px;
+}
+
+.btn-primary:hover { background: #1557b0; }
+
+.auth-hint {
+  text-align: center;
+  margin-top: 16px;
+  font-size: 12px;
+  color: #999;
+}
+
+/* Загрузка */
+#loadingScreen {
+  justify-content: center;
+  align-items: center;
+  min-height: 100vh;
+  background: #f0f2f5;
+}
+
+.loading-card {
+  text-align: center;
+  padding: 40px;
+}
+
+.spinner {
+  width: 40px;
+  height: 40px;
+  border: 4px solid #e0e0e0;
+  border-top-color: #1a73e8;
+  border-radius: 50%;
+  animation: spin 0.8s linear infinite;
+  margin: 0 auto 16px;
+}
+
+@keyframes spin { to { transform: rotate(360deg); } }
+
+/* Главный интерфейс */
+#mainApp {
+  flex-direction: column;
+  min-height: 100vh;
+}
+
+.app-header {
+  background: #1a73e8;
+  color: #fff;
+  padding: 12px 20px;
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+}
+
+.app-header h1 {
+  font-size: 18px;
+}
+
+.user-bar {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  font-size: 13px;
+}
+
+.topbar {
+  background: #fff;
+  border-bottom: 1px solid #ddd;
+  padding: 10px 20px;
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.topbar select {
+  padding: 7px;
+  font-size: 14px;
+  border: 1px solid #bbb;
+  border-radius: 4px;
+  min-width: 260px;
+}
+
+.hint {
+  color: #888;
+  font-size: 12px;
+  margin-left: 10px;
+}
+
+.tabs {
+  display: flex;
+  gap: 8px;
+  padding: 0 20px;
+  margin-top: 10px;
+}
+
+.tab {
+  padding: 9px 18px;
+  border: none;
+  background: #e8eaed;
+  cursor: pointer;
+  border-radius: 6px;
+  font-size: 14px;
+  color: #3c4043;
+  font-weight: 500;
+}
+
+.tab.active {
+  background: #1a73e8;
+  color: #fff;
+  font-weight: 600;
+}
+
+.panel {
+  background: #fff;
+  border: 1px solid #ddd;
+  border-top: none;
+  margin: 0 20px;
+  padding: 12px;
+  display: none;
+}
+
+.panel.active { display: block; }
+
+.toolbar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+  margin-bottom: 8px;
+}
+
+.toolbar input[type=text] {
+  padding: 7px 9px;
+  width: 320px;
+  max-width: 100%;
+  border: 1px solid #bbb;
+  border-radius: 4px;
+  font-size: 14px;
+}
+
+button {
+  padding: 7px 14px;
+  border: 0;
+  border-radius: 4px;
+  background: #1a73e8;
+  color: #fff;
+  cursor: pointer;
+  font-size: 13px;
+}
+
+button:hover { background: #1557b0; }
+
+button.gray { background: #80868b; }
+button.gray:hover { background: #5f6368; }
+
+.btn-sm { padding: 4px 10px; font-size: 12px; }
+
+.chk {
+  margin-left: 10px;
+  font-size: 13px;
+  display: flex;
+  align-items: center;
+  gap: 4px;
+}
+
+.status-hint {
+  color: #888;
+  font-size: 12px;
+  margin-bottom: 8px;
+}
+
+table {
+  border-collapse: collapse;
+  width: 100%;
+  margin-top: 10px;
+  font-size: 13px;
+}
+
+th, td {
+  border: 1px solid #ddd;
+  padding: 5px 8px;
+  text-align: left;
+  vertical-align: top;
+}
+
+th {
+  background: #1a73e8;
+  color: #fff;
+}
+
+tr:nth-child(even) td { background: #f1f3f4; }
+
+.status {
+  margin-top: 8px;
+  font-size: 13px;
+  color: #333;
+}
+
+/* Оффлайн-баннер */
+.offline-banner {
+  background: #fff3cd;
+  border: 1px solid #ffc107;
+  padding: 8px 16px;
+  font-size: 13px;
+  display: none;
+  text-align: center;
+}
+
+.offline-banner.show { display: block; }
+
+/* Адаптивность */
+@media (max-width: 600px) {
+  .topbar { padding: 8px 12px; }
+  .topbar select { min-width: 160px; }
+  .panel { margin: 0 8px; }
+  .tabs { padding: 0 8px; }
+  .toolbar input[type=text] { width: 100%; }
+  .app-header { flex-direction: column; gap: 8px; }
+}
+
+
+/* ================= ДВА МОДУЛЯ РЯДОМ ================= */
+.modules-row {
+  display: flex;
+  gap: 14px;
+  padding: 12px 20px;
+  align-items: stretch;
+}
+
+.module {
+  flex: 1 1 50%;
+  min-width: 0;              /* чтобы flex не вылезал за границы */
+  background: #fff;
+  border: 1px solid #ddd;
+  border-radius: 8px;
+  padding: 12px;
+  display: flex;
+  flex-direction: column;
+}
+
+.module-title {
+  font-size: 15px;
+  margin-bottom: 10px;
+  color: #1a73e8;
+}
+.module-sub { color: #888; font-weight: normal; font-size: 12px; }
+
+.field-row {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin-bottom: 8px;
+}
+.field-row input[type=text] {
+  flex: 1 1 200px;
+  min-width: 0;
+  padding: 7px 9px;
+  border: 1px solid #bbb;
+  border-radius: 4px;
+  font-size: 14px;
+}
+
+.list-head {
+  display: flex;
+  justify-content: space-between;
+  font-size: 12px;
+  color: #666;
+  margin: 8px 2px 4px;
+  text-transform: uppercase;
+  letter-spacing: .03em;
+}
+.list-head .count { color: #1a73e8; font-weight: bold; }
+
+/* Прокручиваемый список */
+.listbox {
+  height: 200px;
+  overflow-y: auto;
+  border: 1px solid #ddd;
+  border-radius: 6px;
+  background: #fafafa;
+  padding: 4px;
+}
+.listbox-item {
+  padding: 6px 8px;
+  border-radius: 4px;
+  cursor: pointer;
+  font-size: 13px;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.listbox-item:hover { background: #e8f0fe; }
+.listbox-item.active { background: #1a73e8; color: #fff; }
+.listbox-empty { padding: 8px; color: #999; font-size: 13px; }
+
+#exportWrap {
+  padding: 0 20px 16px;
+}
+
+/* Ограничиваем высоту таблиц результатов, чтобы модули не расползались */
+.module table { font-size: 12px; }
+.module #result1, .module #result2 {
+  max-height: 260px;
+  overflow: auto;
+  margin-top: 8px;
+}
+
+/* Планшет/телефон: модули друг под другом */
+@media (max-width: 900px) {
+  .modules-row { flex-direction: column; padding: 8px; }
+  .module { flex: 1 1 auto; }
+  .listbox { height: 170px; }
+}
+
+
+/* ================= МОДУЛИ НА ВСЮ ВЫСОТУ СТРАНИЦЫ ================= */
+html, body { height: 100%; margin: 0; }
+
+#mainApp {
+  height: 100vh;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+}
+#mainApp .app-header,
+#mainApp .topbar { flex: 0 0 auto; }
+
+/* Блок модулей забирает всё свободное место и не даёт странице расти */
+#mainApp .modules-row {
+  flex: 1 1 auto;
+  min-height: 0;
+  overflow: hidden;
+  align-items: stretch;
+  margin-bottom: 0;
+}
+#mainApp .module {
+  flex: 1 1 50%;
+  min-width: 0;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+}
+
+/* Списки — фиксированная высота со своей прокруткой */
+#mainApp .module .listbox {
+  flex: 0 0 auto;
+  height: 200px;
+  min-height: 0;
+  overflow-y: auto;
+}
+
+/* Результаты занимают остаток модуля и прокручиваются */
+#mainApp .module #result1,
+#mainApp .module #result2 {
+  flex: 1 1 auto;
+  min-height: 60px;
+  overflow: auto;
+  margin-top: 8px;
+}
+
+#mainApp .module .status { flex: 0 0 auto; }
+
+/* ================= ПРИЛИПШИЙ ПОДВАЛ ================= */
+#mainApp .app-footer {
+  flex: 0 0 auto;
+  position: sticky;
+  bottom: 0;
+  z-index: 20;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 9px 20px;
+  background: #fff;
+  border-top: 1px solid #ddd;
+  box-shadow: 0 -2px 10px rgba(0,0,0,.07);
+}
+.footer-status {
+  margin-left: auto;
+  font-size: 12px;
+  color: #666;
+  max-width: 55%;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+/* Мобильные/планшеты: обычная прокрутка страницы */
+@media (max-width: 900px) {
+  #mainApp { height: auto; overflow: visible; }
+  #mainApp .modules-row { flex-direction: column; overflow: visible; }
+  #mainApp .module { flex: 1 1 auto; }
+  #mainApp .module .listbox { height: 170px; }
+  #mainApp .module #result1,
+  #mainApp .module #result2 { max-height: 260px; }
+}
+
+
+
+/* ================= ВКЛАДКИ ================= */
+.tabs {
+  display: flex;
+  gap: 8px;
+  margin: 10px 16px 0;
+  flex-shrink: 0;
+}
+.tab {
+  flex: 0 1 auto;
+  padding: 9px 18px;
+  border: none;
+  background: #e8eaed;
+  font-size: 14px;
+  font-weight: 500;
+  color: #3c4043;
+  cursor: pointer;
+  border-radius: 6px;
+  transition: background 0.15s, color 0.15s, box-shadow 0.15s;
+}
+.tab:hover { background: #dfe3e8; color: #202124; }
+.tab.active {
+  background: #1a73e8;
+  color: #fff;
+  font-weight: 600;
+  box-shadow: 0 2px 6px rgba(26, 115, 232, 0.3);
+}
+.tab-panel { display: none; }
+.tab-panel.active { display: flex; flex: 1; min-height: 0; }
+
+/* ================= ФИЛЬТР И РЕЗУЛЬТАТ ВНУТРИ ВКЛАДКИ ================= */
+.modules-row2 {
+  display: flex;
+  gap: 16px;
+  flex: 1 1 auto;
+  min-height: 0;
+  padding: 12px 16px;
+  overflow: hidden;
+}
+.modules-row2 .module {
+  flex: 1 1 50%;
+  min-width: 0;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+}
+.modules-row2 .module .listbox { flex: 0 0 auto; height: 200px; overflow-y: auto; }
+.modules-row2 .module .result-box { flex: 1 1 auto; min-height: 120px; overflow: auto; }
+.modules-row2 .module .status { flex: 0 0 auto; margin-top: 6px; }
+.modules-row2 .module .export-btn { flex: 0 0 auto; align-self: flex-start; margin-top: 8px; }
+@media (max-width: 900px) {
+  .modules-row2 { flex-direction: column; overflow: visible; }
+  .modules-row2 .module .listbox { height: 170px; }
+  .modules-row2 .module .result-box { max-height: 320px; }
+}

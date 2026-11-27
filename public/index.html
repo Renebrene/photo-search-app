@@ -1,0 +1,148 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="theme-color" content="#1a73e8">
+  <link rel="apple-touch-icon" href="/icons/apple-touch-icon.png">
+  <link rel="manifest" href="/manifest.json">
+  <title>Поиск по фотоотчётам</title>
+  <link rel="stylesheet" href="/style.css?v=14">
+</head>
+<body>
+
+<!-- ================= ЭКРАН АВТОРИЗАЦИИ ================= -->
+<div id="authScreen" class="screen active">
+  <div class="auth-card">
+    <h1>🔍 Поиск по фотоотчётам</h1>
+    <p class="auth-subtitle">Войдите для доступа</p>
+    <div id="authError" class="auth-error" style="display:none"></div>
+    <form id="loginForm" onsubmit="return handleLogin(event)">
+      <div class="form-group">
+        <label for="username">Логин</label>
+        <input type="text" id="username" placeholder="admin" autocomplete="username" required>
+      </div>
+      <div class="form-group">
+        <label for="password">Пароль</label>
+        <input type="password" id="password" placeholder="••••••••" autocomplete="current-password" required>
+      </div>
+      <button type="submit" class="btn-primary">Войти</button>
+    </form>
+    <p class="auth-hint">Демо: <b>admin</b> / <b>admin</b> или <b>альбион</b> / <b>альбион</b></p>
+  </div>
+</div>
+
+<!-- ================= ЭКРАН ЗАГРУЗКИ ================= -->
+<div id="loadingScreen" class="screen">
+  <div class="loading-card">
+    <div class="spinner"></div>
+    <p id="loadingText">Загрузка...</p>
+  </div>
+</div>
+
+<!-- ================= ГЛАВНЫЙ ИНТЕРФЕЙС ================= -->
+<div id="mainApp" class="screen">
+  <header class="app-header">
+    <h1>🔍 Поиск по фотоотчётам</h1>
+    <div class="user-bar">
+      <span id="userGreeting"></span>
+      <button class="btn-gray btn-sm" onclick="handleLogout()">Выйти</button>
+    </div>
+  </header>
+
+  <div class="topbar">
+    <b>Месяц:</b>
+    <select id="monthSelect" onchange="onMonthChange()">
+      <option value="">— загрузка —</option>
+    </select>
+    <span id="monthStatus"></span>
+    <span class="hint">авто-кэш: текущий и предыдущий месяцы; остальные загружаются по запросу</span>
+  </div>
+
+  <!-- Вкладки -->
+  <div class="tabs">
+    <button class="tab active" data-tab="names" onclick="switchTab('names')">🔍 Поиск по названию</button>
+    <button class="tab" data-tab="sheets" onclick="switchTab('sheets')">📍 Поиск по адресам</button>
+  </div>
+
+  <!-- Контент вкладок -->
+  <div class="tab-panel active" id="panel-names">
+    <div class="modules-row2">
+      <section class="module">
+        <h2 class="module-title">Фильтр <span class="module-sub">по названию (колонка A)</span></h2>
+
+        <div class="field-row">
+          <input type="text" id="nameInput" placeholder="Фильтр по названиям…"
+                 oninput="onNameType()" onkeydown="if(event.key==='Enter')searchByName()">
+          <button onclick="searchByName()">Найти</button>
+          <button class="gray" onclick="clearName()">Очистить</button>
+        </div>
+
+        <label class="chk"><input type="checkbox" id="exactChk" onchange="searchByName()"> только точное совпадение</label>
+
+        <div class="list-head">
+          <span>Названия · клик = выбрать несколько</span>
+          <span class="count" id="nameCount">—</span>
+        </div>
+        <div class="listbox" id="nameListBox" role="listbox"></div>
+      </section>
+
+      <section class="module">
+        <h2 class="module-title">Результат</h2>
+        <div id="result1" class="result-box"></div>
+        <div class="status" id="status1"></div>
+        <button class="gray export-btn" onclick="exportToSheet()">⬇ Экспорт результата в XLSX</button>
+      </section>
+    </div>
+  </div>
+
+  <div class="tab-panel" id="panel-sheets">
+    <div class="modules-row2">
+      <section class="module">
+        <h2 class="module-title">Фильтр <span class="module-sub">по адресу</span></h2>
+
+        <div class="field-row">
+          <input type="text" id="sheetInput" placeholder="Фильтр по адресам…"
+                 oninput="onSheetType()" onkeydown="if(event.key==='Enter')searchBySheet(false)">
+          <button onclick="searchBySheet(false)">Найти</button>
+          <button class="gray" onclick="searchBySheet(true)">Все адреса</button>
+          <button class="gray" onclick="clearSheet()">Очистить</button>
+        </div>
+
+        <div class="list-head">
+          <span>Адреса · клик = выбрать несколько</span>
+          <span class="count" id="sheetCount">—</span>
+        </div>
+        <div class="listbox" id="sheetListBox" role="listbox"></div>
+      </section>
+
+      <section class="module">
+        <h2 class="module-title">Результат</h2>
+        <div id="result2" class="result-box"></div>
+        <div class="status" id="status2"></div>
+        <button class="gray export-btn" onclick="exportToSheet()">⬇ Экспорт результата в XLSX</button>
+      </section>
+    </div>
+  </div>
+
+  <!-- Прилипший подвал: всегда виден внизу экрана -->
+  <footer class="app-footer">
+    <button class="gray" id="diagnoseBtn" onclick="runDiagnose()" style="background:#6c757d">🔧 Диагностика</button>
+    <span id="footerStatus" class="footer-status"></span>
+  </footer>
+</div>
+
+<script>
+if ("serviceWorker" in navigator) {
+  window.addEventListener("load", function() {
+    navigator.serviceWorker.register("/sw.js").then(function(reg) {
+      console.log("SW registered:", reg.scope);
+    }).catch(function(err) {
+      console.log("SW registration failed:", err);
+    });
+  });
+}
+</script>
+<script src="/app.js?v=14"></script>
+</body>
+</html>
