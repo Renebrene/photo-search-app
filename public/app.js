@@ -7,6 +7,7 @@
  * Режимы поиска:
  *  - по названию (колонка A): свободный текст (вхождение) или выбранные названия
  *  - по адресу (лист): свободный текст или выбранные адреса
+ *  - по датам: только даты, за которые есть отметки
  * Списки прокручиваемые, с фильтром; поддерживают мультивыбор (клик = переключить).
  */
 
@@ -16,13 +17,50 @@ var LAST_EXPORT = null;
 var LAST_SCOPE = null;
 var nameTimer = null;
 var sheetTimer = null;
+var dateTimer = null;
 var deferredPrompt = null;
 var authToken = null;
 
 var NAME_ITEMS = [];      // все названия
 var SHEET_ITEMS = [];     // все адреса
+var DATE_ITEMS = [];      // даты с отметками (по убыванию)
 var selNames = new Set(); // выбранные названия
 var selSheets = new Set();// выбранные адреса
+var selDates = new Set(); // выбранные даты
+
+// Русские названия месяцев в родительном падеже
+var MONTH_GEN = ['января','февраля','марта','апреля','мая','июня',
+                 'июля','августа','сентября','октября','ноября','декабря'];
+var MONTH_RX = [
+  ['январ', 1], ['феврал', 2], ['март', 3], ['апрел', 4], ['ма[йя]', 5], ['июн', 6],
+  ['июл', 7], ['август', 8], ['сентябр', 9], ['октябр', 10], ['ноябр', 11], ['декабр', 12]
+];
+
+/** Разобрать название месяца: вернуть {m, y} или null */
+function parseMonth(name) {
+  if (!name) return null;
+  var low = String(name).toLowerCase();
+  for (var i = 0; i < MONTH_RX.length; i++) {
+    if (new RegExp(MONTH_RX[i][0]).test(low)) {
+      var y = low.match(/(19|20)\d{2}/);
+      return { m: MONTH_RX[i][1], y: y ? parseInt(y[0], 10) : new Date().getFullYear() };
+    }
+  }
+  return null;
+}
+
+/** Достать день 1–31 из строки отметки */
+function parseDay(value) {
+  var m = String(value == null ? '' : value).match(/\b(\d{1,2})\b/);
+  if (!m) return null;
+  var d = parseInt(m[1], 10);
+  return d >= 1 && d <= 31 ? d : null;
+}
+
+/** Подпись даты вида «27 ноября 2026» */
+function dateLabel(day, month, year) {
+  return day + ' ' + MONTH_GEN[month - 1] + ' ' + year;
+}
 
 /* ================= АВТОРИЗАЦИЯ ================= */
 
@@ -234,18 +272,34 @@ function onMonthChange() {
 
 function fillLists() {
   if (!CUR || !Array.isArray(CUR.months)) return; // защита от null/undefined
-  var names = {}, sheets = {};
+  var names = {}, sheets = {}, dates = {};
   CUR.months.forEach(function (m) {
     m.data.names.forEach(function (n) { names[n] = 1; });
     m.data.sheets.forEach(function (s) { sheets[s.display] = 1; });
+    var pm = parseMonth(m.name);
+    if (!pm) return;
+    m.data.sheets.forEach(function (s) {
+      s.rows.forEach(function (r) {
+        (r.dates || []).forEach(function (v) {
+          var d = parseDay(v);
+          if (d == null) return;
+          dates[dateLabel(d, pm.m, pm.y)] = pm.y * 10000 + pm.m * 100 + d;
+        });
+      });
+    });
   });
   NAME_ITEMS = Object.keys(names).sort(function (a, b) { return a.localeCompare(b, 'ru'); });
   SHEET_ITEMS = Object.keys(sheets).sort(function (a, b) { return a.localeCompare(b, 'ru'); });
+  var dateKeys = Object.keys(dates);
+  dateKeys.sort(function (a, b) { return dates[b] - dates[a]; }); // сначала новые
+  DATE_ITEMS = dateKeys.map(function (k) { return k; });
   selNames = new Set();
   selSheets = new Set();
-  console.log('[fillLists] nameItems:', NAME_ITEMS.length, ' sheetItems:', SHEET_ITEMS.length);
+  selDates = new Set();
+  console.log('[fillLists] nameItems:', NAME_ITEMS.length, ' sheetItems:', SHEET_ITEMS.length, ' dateItems:', DATE_ITEMS.length);
   renderList('nameListBox', NAME_ITEMS, '', selNames, 'name');
   renderList('sheetListBox', SHEET_ITEMS, '', selSheets, 'sheet');
+  renderList('dateListBox', DATE_ITEMS, '', selDates, 'date');
 }
 
 /** Отрисовка списка: фильтр по вводу, подсветка выбранных, без схлопывания */
@@ -264,7 +318,7 @@ function renderList(boxId, items, query, selectedSet, kind) {
     if (!selectedSet.has(v)) shown.push(v);
   });
 
-  var countEl = document.getElementById(kind === 'name' ? 'nameCount' : 'sheetCount');
+  var countEl = document.getElementById(kind === 'name' ? 'nameCount' : (kind === 'sheet' ? 'sheetCount' : 'dateCount'));
   if (countEl) {
     countEl.textContent = shown.length + ' из ' + items.length +
       (selectedSet.size ? ' · выбрано ' + selectedSet.size : '');
@@ -291,14 +345,16 @@ function renderList(boxId, items, query, selectedSet, kind) {
 
 /** Переключить выбор элемента */
 function toggleSelect(kind, value) {
-  var set = kind === 'name' ? selNames : selSheets;
+  var set = kind === 'name' ? selNames : (kind === 'sheet' ? selSheets : selDates);
   if (set.has(value)) set.delete(value); else set.add(value);
 
-  var items = kind === 'name' ? NAME_ITEMS : SHEET_ITEMS;
-  var input = document.getElementById(kind === 'name' ? 'nameInput' : 'sheetInput');
-  renderList(kind === 'name' ? 'nameListBox' : 'sheetListBox', items, input.value, set, kind);
+  var items = kind === 'name' ? NAME_ITEMS : (kind === 'sheet' ? SHEET_ITEMS : DATE_ITEMS);
+  var input = document.getElementById(kind === 'name' ? 'nameInput' : (kind === 'sheet' ? 'sheetInput' : 'dateInput'));
+  renderList(kind === 'name' ? 'nameListBox' : (kind === 'sheet' ? 'sheetListBox' : 'dateListBox'), items, input ? input.value : '', set, kind);
 
-  if (kind === 'name') searchByName(); else searchBySheet(false);
+  if (kind === 'name') searchByName();
+  else if (kind === 'sheet') searchBySheet(false);
+  else searchByDates();
 }
 
 /** Обработчик клика по списку и чипам (делегирование) */
@@ -320,6 +376,12 @@ function onSheetType() {
   renderList('sheetListBox', SHEET_ITEMS, document.getElementById('sheetInput').value, selSheets, 'sheet');
   clearTimeout(sheetTimer);
   sheetTimer = setTimeout(function () { searchBySheet(false); }, 300);
+}
+
+function onDateType() {
+  renderList('dateListBox', DATE_ITEMS, document.getElementById('dateInput').value, selDates, 'date');
+  clearTimeout(dateTimer);
+  dateTimer = setTimeout(searchByDates, 300);
 }
 
 /* ================= ПОИСК ПО НАЗВАНИЮ ================= */
@@ -461,6 +523,69 @@ function clearSheet() {
   LAST_EXPORT = null;
 }
 
+/* ================= ПОИСК ПО ДАТАМ ================= */
+function searchByDates() {
+  if (!CUR) return;
+  var q = document.getElementById('dateInput').value.trim().toLowerCase();
+  var useSelection = selDates.size > 0;
+
+  if (!useSelection && !q) {
+    document.getElementById('result3').innerHTML = '';
+    document.getElementById('status3').innerText = 'Выберите даты из списка (можно несколько) или введите текст';
+    LAST_EXPORT = null;
+    return;
+  }
+
+  var out = [];
+  CUR.months.forEach(function (m) {
+    var pm = parseMonth(m.name);
+    if (!pm) return;
+    m.data.sheets.forEach(function (s) {
+      s.rows.forEach(function (r) {
+        var matched = (r.dates || []).filter(function (v) {
+          var d = parseDay(v);
+          if (d == null) return false;
+          var label = dateLabel(d, pm.m, pm.y);
+          return useSelection ? selDates.has(label) : label.toLowerCase().indexOf(q) !== -1;
+        });
+        if (matched.length) {
+          out.push({ month: m.name, sheet: s.display, name: r.name, dates: matched });
+        }
+      });
+    });
+  });
+
+  var html = '<table><tr><th>Месяц</th><th>Дата</th><th>Лист</th><th>Название (колонка A)</th></tr>';
+  out.forEach(function (r) {
+    html += '<tr><td>' + esc(r.month) + '</td><td>' + esc(r.dates.join(', ')) +
+            '</td><td>' + esc(r.sheet) + '</td><td>' + esc(r.name) + '</td></tr>';
+  });
+  html += '</table>';
+
+  document.getElementById('result3').innerHTML = out.length ? html : '';
+  var what = useSelection
+    ? ('выбранным датам (' + selDates.size + ')')
+    : ('«' + q + '»');
+  document.getElementById('status3').innerText = out.length
+    ? 'Строк по ' + what + ': ' + out.length
+    : 'По ' + what + ' ничего не найдено';
+
+  LAST_EXPORT = {
+    title: useSelection ? ('Выбранные даты (' + selDates.size + ')') : ('Поиск по дате: «' + q + '»'),
+    headers: ['Месяц', 'Дата', 'Лист', 'Название (колонка A)'],
+    rows: out.map(function (r) { return [r.month, r.dates.join(', '), r.sheet, r.name]; })
+  };
+}
+
+function clearDates() {
+  document.getElementById('dateInput').value = '';
+  document.getElementById('result3').innerHTML = '';
+  document.getElementById('status3').innerText = '';
+  selDates = new Set();
+  renderList('dateListBox', DATE_ITEMS, '', selDates, 'date');
+  LAST_EXPORT = null;
+}
+
 /* ================= ВКЛАДКИ ================= */
 function switchTab(tab) {
   document.querySelectorAll('.tab').forEach(function(t) {
@@ -471,6 +596,8 @@ function switchTab(tab) {
   });
   if (tab === 'names') {
     renderList('nameListBox', NAME_ITEMS, document.getElementById('nameInput').value, selNames, 'name');
+  } else if (tab === 'dates') {
+    renderList('dateListBox', DATE_ITEMS, document.getElementById('dateInput').value, selDates, 'date');
   } else {
     renderList('sheetListBox', SHEET_ITEMS, document.getElementById('sheetInput').value, selSheets, 'sheet');
   }

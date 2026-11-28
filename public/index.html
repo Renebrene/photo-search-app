@@ -62,6 +62,7 @@
   <!-- Вкладки -->
   <div class="tabs">
     <button class="tab active" data-tab="names" onclick="switchTab('names')">🔍 Поиск по названию</button>
+    <button class="tab" data-tab="dates" onclick="switchTab('dates')">📅 Поиск по датам</button>
     <button class="tab" data-tab="sheets" onclick="switchTab('sheets')">📍 Поиск по адресам</button>
   </div>
 
@@ -91,6 +92,34 @@
         <h2 class="module-title">Результат</h2>
         <div id="result1" class="result-box"></div>
         <div class="status" id="status1"></div>
+        <button class="gray export-btn" onclick="exportToSheet()">⬇ Экспорт результата в XLSX</button>
+      </section>
+    </div>
+  </div>
+
+  <div class="tab-panel" id="panel-dates">
+    <div class="modules-row2">
+      <section class="module">
+        <h2 class="module-title">Фильтр <span class="module-sub">по датам</span></h2>
+
+        <div class="field-row">
+          <input type="text" id="dateInput" placeholder="Фильтр по датам…"
+                 oninput="onDateType()" onkeydown="if(event.key==='Enter')searchByDates()">
+          <button onclick="searchByDates()">Найти</button>
+          <button class="gray" onclick="clearDates()">Очистить</button>
+        </div>
+
+        <div class="list-head">
+          <span>Даты с отметками · клик = выбрать несколько</span>
+          <span class="count" id="dateCount">—</span>
+        </div>
+        <div class="listbox" id="dateListBox" role="listbox"></div>
+      </section>
+
+      <section class="module">
+        <h2 class="module-title">Результат</h2>
+        <div id="result3" class="result-box"></div>
+        <div class="status" id="status3"></div>
         <button class="gray export-btn" onclick="exportToSheet()">⬇ Экспорт результата в XLSX</button>
       </section>
     </div>
