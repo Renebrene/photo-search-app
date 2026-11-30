@@ -544,6 +544,13 @@ html, body { height: 100%; margin: 0; }
 
 /* ================= ИМЕНОВАННЫЕ ПОДБОРКИ ================= */
 .modules-row2 .module:has(.collections-row) .listbox { height: 150px; }
+.hint select {
+  padding: 3px 6px;
+  border: 1px solid #bbb;
+  border-radius: 4px;
+  font-size: 12px;
+  margin-left: 4px;
+}
 .collections-row {
   display: flex;
   flex-wrap: wrap;

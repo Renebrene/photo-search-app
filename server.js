@@ -89,8 +89,12 @@ app.post('/api/login', (req, res) => {
   if (!user || user.password !== password) {
     return res.status(401).json({ error: 'Неверный логин или пароль.' });
   }
-  req.session.user = { username, role: user.role || 'user' };
-  res.json({ success: true, user: { username, role: user.role || 'user' } });
+  req.session.user = {
+    username,
+    role: user.role || 'user',
+    collectionMode: user.collectionMode || 'global'
+  };
+  res.json({ success: true, user: req.session.user });
 });
 
 app.post('/api/logout', (req, res) => {
@@ -129,14 +133,29 @@ app.post('/api/users/delete', requireAuth, requireAdmin, (req, res) => {
   res.json(r);
 });
 
+/* ================= НАСТРОЙКИ ПОЛЬЗОВАТЕЛЯ ================= */
+app.get('/api/preferences', requireAuth, (req, res) => {
+  const user = store.getUser(req.session.user.username) || {};
+  res.json({ collectionMode: user.collectionMode || 'global' });
+});
+
+app.post('/api/preferences', requireAuth, (req, res) => {
+  const mode = (req.body || {}).collectionMode;
+  const r = store.setCollectionMode(req.session.user.username, mode);
+  if (!r.ok) return res.status(400).json({ error: r.error });
+  req.session.user.collectionMode = r.collectionMode;
+  res.json(r);
+});
+
 /* ================= ИМЕНОВАННЫЕ ПОДБОРКИ ================= */
 app.get('/api/collections', requireAuth, (req, res) => {
-  res.json(store.listCollections(req.session.user.username));
+  const monthId = req.query.monthId || '';
+  res.json(store.listCollections(req.session.user.username, monthId));
 });
 
 app.post('/api/collections', requireAuth, (req, res) => {
-  const { kind, name, values } = req.body || {};
-  const r = store.addCollection(req.session.user.username, kind, name, values);
+  const { kind, name, values, monthId, monthName } = req.body || {};
+  const r = store.addCollection(req.session.user.username, kind, name, values, monthId, monthName);
   if (!r.ok) return res.status(400).json({ error: r.error });
   res.json(r);
 });

@@ -7,7 +7,7 @@
   <link rel="apple-touch-icon" href="/icons/apple-touch-icon.png">
   <link rel="manifest" href="/manifest.json">
   <title>Поиск по фотоотчётам</title>
-  <link rel="stylesheet" href="/style.css?v=15">
+  <link rel="stylesheet" href="/style.css?v=16">
 </head>
 <body>
 
@@ -76,6 +76,12 @@
       <option value="">— загрузка —</option>
     </select>
     <button class="gray btn-sm" onclick="refreshMonths()" title="Обновить список месяцев с Диска">⟳ Обновить</button>
+    <label class="hint">Подборки:
+      <select id="collectionModeSelect" onchange="changeCollectionMode()" title="Логика подборок">
+        <option value="global">общие (переключают месяц)</option>
+        <option value="month">привязаны к месяцу</option>
+      </select>
+    </label>
     <span id="monthStatus"></span>
     <span class="hint">данные синхронизируются с водителями каждые 10 минут</span>
   </div>

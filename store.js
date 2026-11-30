@@ -47,7 +47,17 @@ function getUsers() {
 }
 
 function getUser(username) {
-  return users[String(username || '')] || null;
+  const u = users[String(username || '')];
+  if (!u) return null;
+  return Object.assign({}, u, { collectionMode: u.collectionMode === 'month' ? 'month' : 'global' });
+}
+
+function setCollectionMode(username, mode) {
+  const u = users[String(username || '')];
+  if (!u) return { ok: false, error: 'Пользователь не найден' };
+  u.collectionMode = mode === 'month' ? 'month' : 'global';
+  writeJSON(USERS_FILE, users);
+  return { ok: true, collectionMode: u.collectionMode };
 }
 
 function addUser(username, password, role) {
@@ -55,7 +65,11 @@ function addUser(username, password, role) {
   if (!name) return { ok: false, error: 'Укажите логин' };
   if (!password) return { ok: false, error: 'Укажите пароль' };
   if (users[name]) return { ok: false, error: 'Такой пользователь уже существует' };
-  users[name] = { password: String(password), role: role === 'admin' ? 'admin' : 'user' };
+  users[name] = {
+    password: String(password),
+    role: role === 'admin' ? 'admin' : 'user',
+    collectionMode: 'global'
+  };
   writeJSON(USERS_FILE, users);
   return { ok: true, user: { username: name, role: users[name].role } };
 }
@@ -77,22 +91,36 @@ function deleteUser(username) {
   return { ok: true };
 }
 
-function listCollections(username) {
+function listCollections(username, monthId) {
   const arr = collections[String(username)] || [];
-  return Array.isArray(arr) ? arr : [];
+  const all = Array.isArray(arr) ? arr : [];
+  if (monthId) {
+    return all.filter(function (c) { return !c.monthId || c.monthId === monthId; });
+  }
+  return all;
 }
 
-function addCollection(username, kind, name, values) {
+function addCollection(username, kind, name, values, monthId, monthName) {
   const arr = listCollections(username);
+  const cleanName = String(name || '').trim().slice(0, 80);
+  if (!cleanName) return { ok: false, error: 'Укажите название подборки' };
+  // Имя подборки уникально в пределах пользователя (без учёта регистра)
+  const duplicate = arr.some(function (c) {
+    return String(c.name).toLowerCase() === cleanName.toLowerCase();
+  });
+  if (duplicate) return { ok: false, error: 'Подборка с таким именем уже существует' };
+  if (!Array.isArray(values) || !values.length) {
+    return { ok: false, error: 'Выберите хотя бы один элемент в фильтре' };
+  }
   const item = {
     id: 'c_' + Date.now().toString(36) + '_' + Math.random().toString(36).slice(2, 8),
     kind: kind === 'sheet' ? 'sheet' : 'name',
-    name: String(name || '').trim().slice(0, 80),
-    values: Array.isArray(values) ? values.slice(0, 500) : [],
+    name: cleanName,
+    values: values.slice(0, 500),
+    monthId: monthId || '',
+    monthName: monthName || '',
     createdAt: new Date().toISOString()
   };
-  if (!item.name) return { ok: false, error: 'Укажите название подборки' };
-  if (!item.values.length) return { ok: false, error: 'Выберите хотя бы один элемент в фильтре' };
   arr.unshift(item);
   collections[String(username)] = arr;
   writeJSON(COLLECTIONS_FILE, collections);
@@ -117,7 +145,7 @@ function loadState(username) {
 }
 
 module.exports = {
-  load, getUsers, getUser, addUser, deleteUser,
+  load, getUsers, getUser, setCollectionMode, addUser, deleteUser,
   listCollections, addCollection, deleteCollection,
   saveState, loadState
 };

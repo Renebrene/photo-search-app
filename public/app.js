@@ -21,6 +21,8 @@ var dateTimer = null;
 var deferredPrompt = null;
 var authToken = null;
 var authRole = null;
+var collectionMode = 'global';
+var activeCollections = { name: '', sheet: '' };
 var stateSaveTimer = null;
 
 var NAME_ITEMS = [];      // все названия
@@ -138,8 +140,10 @@ function showMainApp() {
   const usersBtn = document.getElementById('usersBtn');
   if (usersBtn) usersBtn.style.display = isAdmin ? '' : 'none';
 
-  loadCollections('name');
-  loadCollections('sheet');
+  loadPreferences().then(function () {
+    loadCollections('name');
+    loadCollections('sheet');
+  });
 
   // После загрузки месяцев восстанавливаем сохранённое состояние пользователя
   loadMonths().then(function () { return restoreState(); }).catch(function () {});
@@ -352,7 +356,11 @@ function onMonthChange() {
     console.log('[onMonthChange] loading scope:', v, 'from', typeof navigator === 'undefined' ? 'server' : 'client'); 
     return;
   }
-  loadScope(v);
+  return loadScope(v).then(function () {
+    return Promise.all([loadCollections('name'), loadCollections('sheet')]);
+  }).then(function () {
+    return applyMonthCollections();
+  });
 }
 
 /* ================= СПИСКИ С МУЛЬТИВЫБОРОМ ================= */
@@ -721,6 +729,8 @@ async function saveStateNow() {
       selectedNames: Array.from(selNames),
       selectedSheets: Array.from(selSheets),
       selectedDates: Array.from(selDates),
+      collectionMode: collectionMode,
+      activeCollections: activeCollections,
       results: {
         names: { html: document.getElementById('result1').innerHTML, status: document.getElementById('status1').textContent },
         sheets: { html: document.getElementById('result2').innerHTML, status: document.getElementById('status2').textContent },
@@ -777,7 +787,16 @@ async function restoreState() {
       }
     }
     LAST_EXPORT = st.lastExport || null;
+    if (st.collectionMode) {
+      collectionMode = st.collectionMode;
+      var modeSel = document.getElementById('collectionModeSelect');
+      if (modeSel) modeSel.value = collectionMode;
+    }
+    if (st.activeCollections) activeCollections = st.activeCollections;
     switchTab(st.activeTab || 'names');
+
+    await Promise.all([loadCollections('name'), loadCollections('sheet')]);
+    await applyMonthCollections();
   } catch (e) {
     console.warn('[restoreState]', e.message);
   }
@@ -785,18 +804,57 @@ async function restoreState() {
 
 /* ================= ИМЕНОВАННЫЕ ПОДБОРКИ ================= */
 
+async function loadPreferences() {
+  try {
+    var prefs = await fetchJSON('/api/preferences');
+    collectionMode = prefs.collectionMode || 'global';
+    var sel = document.getElementById('collectionModeSelect');
+    if (sel) sel.value = collectionMode;
+  } catch (e) {
+    console.warn('[loadPreferences]', e.message);
+  }
+}
+
+async function changeCollectionMode() {
+  var sel = document.getElementById('collectionModeSelect');
+  var mode = sel ? sel.value : 'global';
+  try {
+    await fetch('/api/preferences', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ collectionMode: mode })
+    });
+    collectionMode = mode;
+    await Promise.all([loadCollections('name'), loadCollections('sheet')]);
+    setFooter(mode === 'month'
+      ? 'Подборки привязаны к месяцу'
+      : 'Подборки общие — выбор загружает нужный месяц', false);
+    scheduleSaveState();
+  } catch (e) {
+    setFooter('❌ Ошибка смены логики подборок: ' + e.message, true);
+  }
+}
+
 async function loadCollections(kind) {
   try {
-    var all = await fetchJSON('/api/collections');
+    var url = '/api/collections';
+    if (collectionMode === 'month') {
+      var monthSel = document.getElementById('monthSelect');
+      if (monthSel && monthSel.value) url += '?monthId=' + encodeURIComponent(monthSel.value);
+    }
+    var all = await fetchJSON(url);
     var sel = document.getElementById(kind === 'name' ? 'nameCollSelect' : 'sheetCollSelect');
     if (!sel) return;
+    var prev = sel.value;
     sel.innerHTML = '<option value="">— загрузить подборку —</option>';
     all.filter(function (c) { return c.kind === kind; }).forEach(function (c) {
       var o = document.createElement('option');
       o.value = c.id;
-      o.textContent = c.name + ' (' + c.values.length + ')';
+      o.textContent = c.name + ' (' + c.values.length + ')' +
+        (collectionMode !== 'month' && c.monthName ? ' [' + c.monthName + ']' : '');
       sel.appendChild(o);
     });
+    if (prev && Array.from(sel.options).some(function (o) { return o.value === prev; })) sel.value = prev;
   } catch (e) {
     console.warn('[loadCollections]', e.message);
   }
@@ -810,11 +868,17 @@ async function saveCollection(kind) {
     setFooter('Сначала выберите элементы в фильтре', true);
     return;
   }
+  var monthSel = document.getElementById('monthSelect');
+  var monthId = monthSel ? monthSel.value : '';
+  var monthName = monthSel && monthSel.selectedIndex >= 0 ? monthSel.options[monthSel.selectedIndex].text : '';
   try {
     var resp = await fetch('/api/collections', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ kind: kind, name: name, values: values })
+      body: JSON.stringify({
+        kind: kind, name: name, values: values,
+        monthId: monthId, monthName: monthName
+      })
     });
     var data = await resp.json();
     if (!resp.ok) throw new Error(data.error || 'HTTP ' + resp.status);
@@ -832,6 +896,14 @@ async function applyCollection(kind, id) {
     var all = await fetchJSON('/api/collections');
     var c = all.filter(function (x) { return x.id === id; })[0];
     if (!c) return;
+
+    var monthSel = document.getElementById('monthSelect');
+    // В "общем" режиме подборка сама переключает месяц, к которому она создана
+    if (collectionMode !== 'month' && c.monthId && monthSel && c.monthId !== monthSel.value) {
+      await loadScope(c.monthId);
+      monthSel.value = c.monthId;
+    }
+
     if (kind === 'name') {
       selNames = new Set(c.values);
       renderList('nameListBox', NAME_ITEMS, document.getElementById('nameInput').value, selNames, 'name');
@@ -841,10 +913,26 @@ async function applyCollection(kind, id) {
       renderList('sheetListBox', SHEET_ITEMS, document.getElementById('sheetInput').value, selSheets, 'sheet');
       searchBySheet(false);
     }
+    activeCollections[kind] = c.id;
     scheduleSaveState();
     setFooter('✅ Подборка «' + c.name + '» загружена', false);
   } catch (e) {
     setFooter('❌ Ошибка загрузки подборки: ' + e.message, true);
+  }
+}
+
+/** В режиме "привязаны к месяцу" подборки текущего месяца загружаются вместе с ним */
+async function applyMonthCollections() {
+  if (collectionMode !== 'month') return;
+  var kinds = ['name', 'sheet'];
+  for (var i = 0; i < kinds.length; i++) {
+    var kind = kinds[i];
+    var id = activeCollections[kind];
+    if (!id) continue;
+    var sel = document.getElementById(kind === 'name' ? 'nameCollSelect' : 'sheetCollSelect');
+    if (sel && Array.from(sel.options).some(function (o) { return o.value === id; })) {
+      await applyCollection(kind, id);
+    }
   }
 }
 
