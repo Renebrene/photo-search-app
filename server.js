@@ -24,6 +24,7 @@ const http = require('http');
 const dns = require('dns');
 const { URL } = require('url');
 const db = require('./db');
+const store = require('./store');
 
 // В этой сети IPv6 не работает, а Node по умолчанию предпочитает его —
 // из-за этого запросы к script.googleusercontent.com висели до таймаута.
@@ -37,17 +38,12 @@ const PORT = process.env.PORT || 8443;
 // URL вашего развёрнутого Google Apps Script веб-приложения
 const APPS_SCRIPT_URL = 'https://script.google.com/macros/s/AKfycby7xy2g0D1UJLw_UCdEo9QAgqZh5TSkJ21NgMJBng54q5SQ148pdMvrN7cVSQDiMT8HWg/exec';
 
-// Учётные данные
-const USERS = {
-  admin: { password: 'admin', role: 'admin' },
-  альбион: { password: 'альбион', role: 'admin' },
-};
-
 const MAX_REDIRECTS = 5;
 const REQUEST_TIMEOUT = 90000; // 90 сек на попытку
 
 // Локальная база: все месяцы хранятся в JSON на сервере и читаются из памяти.
 db.load();
+store.load();
 const CURRENT_REFRESH_MS = 10 * 60 * 1000; // текущий месяц обновляем раз в 10 минут
 const FULL_SYNC_MS = 24 * 60 * 60 * 1000;   // полная перевыгрузка раз в сутки
 const LIST_CACHE_MS = 60 * 1000;            // список месяцев держим в памяти не дольше минуты
@@ -78,18 +74,23 @@ function requireAuth(req, res, next) {
   res.status(401).json({ error: 'Не авторизован. Войдите в систему.' });
 }
 
+function requireAdmin(req, res, next) {
+  if (req.session && req.session.user && req.session.user.role === 'admin') return next();
+  res.status(403).json({ error: 'Доступно только администратору.' });
+}
+
 /* ================= ЛОГИН ================= */
 app.post('/api/login', (req, res) => {
   const { username, password } = req.body || {};
   if (!username || !password) {
     return res.status(400).json({ error: 'Укажите логин и пароль.' });
   }
-  const user = USERS[username];
+  const user = store.getUser(username);
   if (!user || user.password !== password) {
     return res.status(401).json({ error: 'Неверный логин или пароль.' });
   }
-  req.session.user = { username, role: user.role };
-  res.json({ success: true, user: { username, role: user.role } });
+  req.session.user = { username, role: user.role || 'user' };
+  res.json({ success: true, user: { username, role: user.role || 'user' } });
 });
 
 app.post('/api/logout', (req, res) => {
@@ -103,6 +104,55 @@ app.get('/api/me', (req, res) => {
   } else {
     res.status(401).json({ error: 'Не авторизован' });
   }
+});
+
+/* ================= ПОЛЬЗОВАТЕЛИ (только админ) ================= */
+app.get('/api/users', requireAuth, requireAdmin, (req, res) => {
+  res.json(store.getUsers());
+});
+
+app.post('/api/users', requireAuth, requireAdmin, (req, res) => {
+  const { username, password, role } = req.body || {};
+  const r = store.addUser(username, password, role);
+  if (!r.ok) return res.status(400).json({ error: r.error });
+  res.json(r);
+});
+
+// POST вместо DELETE: логины могут быть кириллицей, URL-кодирование не нужно
+app.post('/api/users/delete', requireAuth, requireAdmin, (req, res) => {
+  const { username } = req.body || {};
+  if (username === req.session.user.username) {
+    return res.status(400).json({ error: 'Нельзя удалить самого себя' });
+  }
+  const r = store.deleteUser(username);
+  if (!r.ok) return res.status(400).json({ error: r.error });
+  res.json(r);
+});
+
+/* ================= ИМЕНОВАННЫЕ ПОДБОРКИ ================= */
+app.get('/api/collections', requireAuth, (req, res) => {
+  res.json(store.listCollections(req.session.user.username));
+});
+
+app.post('/api/collections', requireAuth, (req, res) => {
+  const { kind, name, values } = req.body || {};
+  const r = store.addCollection(req.session.user.username, kind, name, values);
+  if (!r.ok) return res.status(400).json({ error: r.error });
+  res.json(r);
+});
+
+app.post('/api/collections/delete', requireAuth, (req, res) => {
+  const { id } = req.body || {};
+  res.json(store.deleteCollection(req.session.user.username, id));
+});
+
+/* ================= СОХРАНЕНИЕ СОСТОЯНИЯ UI ================= */
+app.get('/api/state', requireAuth, (req, res) => {
+  res.json(store.loadState(req.session.user.username) || {});
+});
+
+app.post('/api/state', requireAuth, (req, res) => {
+  res.json(store.saveState(req.session.user.username, req.body || {}));
 });
 
 /* ================= ПРОКСИ К GOOGLE APPS SCRIPT ================= */
@@ -356,10 +406,13 @@ app.post('/api/exportXlsx', requireAuth, async (req, res) => {
   XLSX.utils.book_append_sheet(wb, ws, 'Результаты');
   const buffer = XLSX.write(wb, { type: 'buffer', bookType: 'xlsx' });
 
-  const safe = (s) => String(s).replace(/[\\/:*?"<>|]/g, '_').slice(0, 120);
-  let label = month || ('все_месяцы_' + new Date().getFullYear());
-  if (!/\d{4}/.test(label)) label = label + '_' + new Date().getFullYear();
-  const fileName = safe('Фотоотчёты_' + label) + '.xlsx';
+  const safe = (s) => String(s).replace(/[\\/:*?"<>|]/g, '_').slice(0, 160);
+  const now = new Date();
+  const p2 = (n) => String(n).padStart(2, '0');
+  const stamp = p2(now.getDate()) + '.' + p2(now.getMonth() + 1) + '.' + now.getFullYear() +
+                ' ' + p2(now.getHours()) + '-' + p2(now.getMinutes());
+  const label = month || ('все_месяцы_' + now.getFullYear());
+  const fileName = safe('Информация по фотоотчетам за ' + label + ' от ' + stamp) + '.xlsx';
   res.setHeader('Content-Type', 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet');
   res.setHeader('Content-Disposition', "attachment; filename*=UTF-8''" + encodeURIComponent(fileName));
   res.send(buffer);
@@ -381,8 +434,8 @@ app.post('/api/refreshCache', requireAuth, async (req, res) => {
 
 /** Диагностика — проверка доступа к Диску и поиск файлов */
 app.get('/api/diagnose', requireAuth, async (req, res) => {
-  if (req.session.user.username !== 'admin') {
-    return res.status(403).json({ error: 'Диагностика доступна только администратору (admin).' });
+  if (req.session.user.role !== 'admin') {
+    return res.status(403).json({ error: 'Диагностика доступна только администратору.' });
   }
   try {
     const result = await callAppsScript('diagnose');

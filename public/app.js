@@ -20,6 +20,8 @@ var sheetTimer = null;
 var dateTimer = null;
 var deferredPrompt = null;
 var authToken = null;
+var authRole = null;
+var stateSaveTimer = null;
 
 var NAME_ITEMS = [];      // все названия
 var SHEET_ITEMS = [];     // все адреса
@@ -84,6 +86,7 @@ async function handleLogin(e) {
       return false;
     }
     authToken = data.user.username;
+    authRole = data.user.role || 'user';
     showMainApp();
     return false;
   } catch (err) {
@@ -96,6 +99,7 @@ async function handleLogin(e) {
 async function handleLogout() {
   try { await fetch('/api/logout', { method: 'POST' }); } catch (e) {}
   authToken = null;
+  authRole = null;
   CUR = null;
   LAST_EXPORT = null;
   LAST_SCOPE = null;
@@ -108,6 +112,7 @@ async function checkAuth() {
     if (resp.ok) {
       const data = await resp.json();
       authToken = data.user.username;
+      authRole = data.user.role || 'user';
       showMainApp();
       return true;
     }
@@ -127,10 +132,17 @@ function showMainApp() {
   document.getElementById('loadingScreen').classList.remove('active');
   document.getElementById('mainApp').classList.add('active');
   document.getElementById('userGreeting').textContent = '👤 ' + authToken;
-  // Диагностика доступна только администратору (admin/admin)
+  const isAdmin = authRole === 'admin';
   const diagnoseBtn = document.getElementById('diagnoseBtn');
-  if (diagnoseBtn) diagnoseBtn.style.display = (authToken === 'admin') ? '' : 'none';
-  loadMonths();
+  if (diagnoseBtn) diagnoseBtn.style.display = isAdmin ? '' : 'none';
+  const usersBtn = document.getElementById('usersBtn');
+  if (usersBtn) usersBtn.style.display = isAdmin ? '' : 'none';
+
+  loadCollections('name');
+  loadCollections('sheet');
+
+  // После загрузки месяцев восстанавливаем сохранённое состояние пользователя
+  loadMonths().then(function () { return restoreState(); }).catch(function () {});
 }
 
 /* ================= УТИЛИТЫ ================= */
@@ -222,7 +234,7 @@ async function loadMonths() {
     }
 
     fillMonthSelect(months);
-    loadScope(months[0].id);
+    return loadScope(months[0].id);
   } catch (err) {
     stop();
     showError(statusEl, 'Ошибка загрузки месяцев', err.message, loadMonths);
@@ -476,6 +488,7 @@ function searchByName() {
     document.getElementById('result1').innerHTML = '';
     document.getElementById('status1').innerText = 'Выберите названия из списка (можно несколько) или введите текст';
     LAST_EXPORT = null;
+    scheduleSaveState();
     return;
   }
 
@@ -523,6 +536,7 @@ function searchByName() {
     headers: ['Месяц', 'Даты', 'Лист', 'Найденные названия (связанные)'],
     rows: out.map(function (r) { return [r.month, r.dates.join(', '), r.sheet, r.names]; })
   };
+  scheduleSaveState();
 }
 
 function clearName() {
@@ -532,6 +546,7 @@ function clearName() {
   selNames = new Set();
   renderList('nameListBox', NAME_ITEMS, '', selNames, 'name');
   LAST_EXPORT = null;
+  scheduleSaveState();
 }
 
 /* ================= ПОИСК ПО АДРЕСУ ================= */
@@ -587,6 +602,7 @@ function searchBySheet(showAll) {
     headers: ['Месяц', 'Даты', 'Лист', 'Название (колонка A)'],
     rows: out.map(function (r) { return [r.month, r.dates.join(', '), r.sheet, r.name]; })
   };
+  scheduleSaveState();
 }
 
 function clearSheet() {
@@ -596,6 +612,7 @@ function clearSheet() {
   selSheets = new Set();
   renderList('sheetListBox', SHEET_ITEMS, '', selSheets, 'sheet');
   LAST_EXPORT = null;
+  scheduleSaveState();
 }
 
 /* ================= ПОИСК ПО ДАТАМ ================= */
@@ -608,6 +625,7 @@ function searchByDates() {
     document.getElementById('result3').innerHTML = '';
     document.getElementById('status3').innerText = 'Выберите даты из списка (можно несколько) или введите текст';
     LAST_EXPORT = null;
+    scheduleSaveState();
     return;
   }
 
@@ -650,6 +668,7 @@ function searchByDates() {
     headers: ['Месяц', 'Дата', 'Лист', 'Название (колонка A)'],
     rows: out.map(function (r) { return [r.month, r.dates.join(', '), r.sheet, r.name]; })
   };
+  scheduleSaveState();
 }
 
 function clearDates() {
@@ -659,6 +678,7 @@ function clearDates() {
   selDates = new Set();
   renderList('dateListBox', DATE_ITEMS, '', selDates, 'date');
   LAST_EXPORT = null;
+  scheduleSaveState();
 }
 
 /* ================= ВКЛАДКИ ================= */
@@ -675,6 +695,258 @@ function switchTab(tab) {
     renderList('dateListBox', DATE_ITEMS, document.getElementById('dateInput').value, selDates, 'date');
   } else {
     renderList('sheetListBox', SHEET_ITEMS, document.getElementById('sheetInput').value, selSheets, 'sheet');
+  }
+  scheduleSaveState();
+}
+
+/* ================= АВТОСОХРАНЕНИЕ СОСТОЯНИЯ ================= */
+
+function scheduleSaveState() {
+  clearTimeout(stateSaveTimer);
+  stateSaveTimer = setTimeout(saveStateNow, 400);
+}
+
+async function saveStateNow() {
+  if (!authToken) return;
+  try {
+    var sel = document.getElementById('monthSelect');
+    var active = document.querySelector('.tab.active');
+    var state = {
+      selectedMonth: sel ? sel.value : '',
+      activeTab: active ? active.getAttribute('data-tab') : 'names',
+      nameQuery: document.getElementById('nameInput').value,
+      sheetQuery: document.getElementById('sheetInput').value,
+      dateQuery: document.getElementById('dateInput').value,
+      exact: document.getElementById('exactChk').checked,
+      selectedNames: Array.from(selNames),
+      selectedSheets: Array.from(selSheets),
+      selectedDates: Array.from(selDates),
+      results: {
+        names: { html: document.getElementById('result1').innerHTML, status: document.getElementById('status1').textContent },
+        sheets: { html: document.getElementById('result2').innerHTML, status: document.getElementById('status2').textContent },
+        dates: { html: document.getElementById('result3').innerHTML, status: document.getElementById('status3').textContent }
+      },
+      lastExport: LAST_EXPORT,
+      savedAt: new Date().toISOString()
+    };
+    await fetch('/api/state', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(state)
+    });
+  } catch (e) {
+    console.warn('[saveState]', e.message);
+  }
+}
+
+async function restoreState() {
+  if (!authToken) return;
+  try {
+    var st = await fetchJSON('/api/state');
+    if (!st || !st.savedAt) return;
+    var sel = document.getElementById('monthSelect');
+    if (st.selectedMonth && Array.from(sel.options).some(function (o) { return o.value === st.selectedMonth; })) {
+      if (st.selectedMonth !== LAST_SCOPE) {
+        await loadScope(st.selectedMonth);
+      }
+      sel.value = st.selectedMonth;
+    }
+    document.getElementById('nameInput').value = st.nameQuery || '';
+    document.getElementById('sheetInput').value = st.sheetQuery || '';
+    document.getElementById('dateInput').value = st.dateQuery || '';
+    document.getElementById('exactChk').checked = !!st.exact;
+    selNames = new Set(st.selectedNames || []);
+    selSheets = new Set(st.selectedSheets || []);
+    selDates = new Set(st.selectedDates || []);
+    renderList('nameListBox', NAME_ITEMS, document.getElementById('nameInput').value, selNames, 'name');
+    renderList('sheetListBox', SHEET_ITEMS, document.getElementById('sheetInput').value, selSheets, 'sheet');
+    renderList('dateListBox', DATE_ITEMS, document.getElementById('dateInput').value, selDates, 'date');
+
+    if (st.results) {
+      if (st.results.names) {
+        document.getElementById('result1').innerHTML = st.results.names.html || '';
+        document.getElementById('status1').textContent = st.results.names.status || '';
+      }
+      if (st.results.sheets) {
+        document.getElementById('result2').innerHTML = st.results.sheets.html || '';
+        document.getElementById('status2').textContent = st.results.sheets.status || '';
+      }
+      if (st.results.dates) {
+        document.getElementById('result3').innerHTML = st.results.dates.html || '';
+        document.getElementById('status3').textContent = st.results.dates.status || '';
+      }
+    }
+    LAST_EXPORT = st.lastExport || null;
+    switchTab(st.activeTab || 'names');
+  } catch (e) {
+    console.warn('[restoreState]', e.message);
+  }
+}
+
+/* ================= ИМЕНОВАННЫЕ ПОДБОРКИ ================= */
+
+async function loadCollections(kind) {
+  try {
+    var all = await fetchJSON('/api/collections');
+    var sel = document.getElementById(kind === 'name' ? 'nameCollSelect' : 'sheetCollSelect');
+    if (!sel) return;
+    sel.innerHTML = '<option value="">— загрузить подборку —</option>';
+    all.filter(function (c) { return c.kind === kind; }).forEach(function (c) {
+      var o = document.createElement('option');
+      o.value = c.id;
+      o.textContent = c.name + ' (' + c.values.length + ')';
+      sel.appendChild(o);
+    });
+  } catch (e) {
+    console.warn('[loadCollections]', e.message);
+  }
+}
+
+async function saveCollection(kind) {
+  var input = document.getElementById(kind === 'name' ? 'nameCollName' : 'sheetCollName');
+  var name = input ? input.value.trim() : '';
+  var values = Array.from(kind === 'name' ? selNames : selSheets);
+  if (!values.length) {
+    setFooter('Сначала выберите элементы в фильтре', true);
+    return;
+  }
+  try {
+    var resp = await fetch('/api/collections', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ kind: kind, name: name, values: values })
+    });
+    var data = await resp.json();
+    if (!resp.ok) throw new Error(data.error || 'HTTP ' + resp.status);
+    input.value = '';
+    await loadCollections(kind);
+    setFooter('✅ Подборка «' + name + '» сохранена', false);
+  } catch (e) {
+    setFooter('❌ Ошибка сохранения подборки: ' + e.message, true);
+  }
+}
+
+async function applyCollection(kind, id) {
+  if (!id) return;
+  try {
+    var all = await fetchJSON('/api/collections');
+    var c = all.filter(function (x) { return x.id === id; })[0];
+    if (!c) return;
+    if (kind === 'name') {
+      selNames = new Set(c.values);
+      renderList('nameListBox', NAME_ITEMS, document.getElementById('nameInput').value, selNames, 'name');
+      searchByName();
+    } else {
+      selSheets = new Set(c.values);
+      renderList('sheetListBox', SHEET_ITEMS, document.getElementById('sheetInput').value, selSheets, 'sheet');
+      searchBySheet(false);
+    }
+    scheduleSaveState();
+    setFooter('✅ Подборка «' + c.name + '» загружена', false);
+  } catch (e) {
+    setFooter('❌ Ошибка загрузки подборки: ' + e.message, true);
+  }
+}
+
+async function deleteCollection(kind) {
+  var sel = document.getElementById(kind === 'name' ? 'nameCollSelect' : 'sheetCollSelect');
+  var id = sel ? sel.value : '';
+  if (!id) {
+    setFooter('Выберите подборку для удаления', true);
+    return;
+  }
+  try {
+    await fetch('/api/collections/delete', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ id: id })
+    });
+    await loadCollections(kind);
+    setFooter('Подборка удалена', false);
+  } catch (e) {
+    setFooter('❌ Ошибка удаления подборки: ' + e.message, true);
+  }
+}
+
+/* ================= УПРАВЛЕНИЕ ПОЛЬЗОВАТЕЛЯМИ ================= */
+
+function toggleUsersPanel() {
+  var panel = document.getElementById('usersPanel');
+  if (!panel) return;
+  var show = panel.style.display === 'none';
+  panel.style.display = show ? '' : 'none';
+  if (show) loadUsers();
+}
+
+async function loadUsers() {
+  try {
+    var users = await fetchJSON('/api/users');
+    var box = document.getElementById('usersList');
+    box.innerHTML = '';
+    users.forEach(function (u) {
+      var chip = document.createElement('span');
+      chip.className = 'user-chip';
+      var t = document.createElement('span');
+      t.textContent = '👤 ' + u.username;
+      chip.appendChild(t);
+      var role = document.createElement('span');
+      role.className = 'role';
+      role.textContent = u.role === 'admin' ? 'админ' : 'пользователь';
+      chip.appendChild(role);
+      var del = document.createElement('button');
+      del.className = 'gray btn-sm';
+      del.textContent = '✕';
+      del.title = 'Удалить пользователя';
+      del.onclick = function () { deleteUser(u.username); };
+      chip.appendChild(del);
+      box.appendChild(chip);
+    });
+  } catch (e) {
+    document.getElementById('usersStatus').textContent = e.message;
+  }
+}
+
+async function createUser() {
+  var u = document.getElementById('newUsername').value.trim();
+  var p = document.getElementById('newPassword').value;
+  var role = document.getElementById('newRole').value;
+  var status = document.getElementById('usersStatus');
+  try {
+    var resp = await fetch('/api/users', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ username: u, password: p, role: role })
+    });
+    var data = await resp.json();
+    if (!resp.ok) throw new Error(data.error || 'HTTP ' + resp.status);
+    document.getElementById('newUsername').value = '';
+    document.getElementById('newPassword').value = '';
+    status.textContent = 'Пользователь «' + u + '» добавлен';
+    status.style.color = '#2e7d32';
+    loadUsers();
+  } catch (e) {
+    status.textContent = e.message;
+    status.style.color = '#c5221f';
+  }
+}
+
+async function deleteUser(username) {
+  if (!confirm('Удалить пользователя «' + username + '»?')) return;
+  var status = document.getElementById('usersStatus');
+  try {
+    var resp = await fetch('/api/users/delete', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ username: username })
+    });
+    var data = await resp.json();
+    if (!resp.ok) throw new Error(data.error || 'HTTP ' + resp.status);
+    status.textContent = 'Пользователь «' + username + '» удалён';
+    status.style.color = '#2e7d32';
+    loadUsers();
+  } catch (e) {
+    status.textContent = e.message;
+    status.style.color = '#c5221f';
   }
 }
 

@@ -1,0 +1,10 @@
+{
+  "admin": {
+    "password": "admin",
+    "role": "admin"
+  },
+  "альбион": {
+    "password": "альбион",
+    "role": "admin"
+  }
+}

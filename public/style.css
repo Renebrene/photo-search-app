@@ -541,3 +541,58 @@ html, body { height: 100%; margin: 0; }
   .modules-row2 .module .listbox { height: 170px; }
   .modules-row2 .module .result-box { max-height: 320px; }
 }
+
+/* ================= ИМЕНОВАННЫЕ ПОДБОРКИ ================= */
+.modules-row2 .module:has(.collections-row) .listbox { height: 150px; }
+.collections-row {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin-top: 8px;
+  flex: 0 0 auto;
+}
+.collections-row input[type=text] {
+  flex: 1 1 140px;
+  min-width: 100px;
+  padding: 5px 8px;
+  border: 1px solid #bbb;
+  border-radius: 4px;
+  font-size: 12px;
+}
+.collections-row select {
+  flex: 1 1 140px;
+  min-width: 100px;
+  padding: 5px 6px;
+  border: 1px solid #bbb;
+  border-radius: 4px;
+  font-size: 12px;
+}
+
+/* ================= ПАНЕЛЬ ПОЛЬЗОВАТЕЛЕЙ ================= */
+.users-panel {
+  margin: 8px 16px 0;
+  padding: 10px 12px;
+  border: 1px solid #dadce0;
+  border-radius: 6px;
+  background: #fff;
+  box-shadow: 0 2px 6px rgba(0,0,0,.08);
+}
+.users-head { display: flex; align-items: center; gap: 10px; margin-bottom: 8px; }
+.users-create { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; }
+.users-create input, .users-create select {
+  padding: 6px 8px;
+  border: 1px solid #bbb;
+  border-radius: 4px;
+  font-size: 13px;
+}
+.users-list { margin-top: 8px; display: flex; flex-wrap: wrap; gap: 6px; }
+.user-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 4px 8px;
+  border-radius: 14px;
+  background: #f1f3f4;
+  font-size: 13px;
+}
+.user-chip .role { color: #1a73e8; font-size: 11px; }

@@ -7,7 +7,7 @@
   <link rel="apple-touch-icon" href="/icons/apple-touch-icon.png">
   <link rel="manifest" href="/manifest.json">
   <title>Поиск по фотоотчётам</title>
-  <link rel="stylesheet" href="/style.css?v=14">
+  <link rel="stylesheet" href="/style.css?v=15">
 </head>
 <body>
 
@@ -46,9 +46,29 @@
     <h1>🔍 Поиск по фотоотчётам</h1>
     <div class="user-bar">
       <span id="userGreeting"></span>
+      <button class="btn-gray btn-sm" id="usersBtn" onclick="toggleUsersPanel()" style="display:none">👥 Пользователи</button>
       <button class="btn-gray btn-sm" onclick="handleLogout()">Выйти</button>
     </div>
   </header>
+
+  <!-- Панель управления пользователями (только админ) -->
+  <div id="usersPanel" class="users-panel" style="display:none">
+    <div class="users-head">
+      <b>👥 Пользователи</b>
+      <button class="gray btn-sm" onclick="toggleUsersPanel()">Закрыть</button>
+    </div>
+    <div class="users-create">
+      <input type="text" id="newUsername" placeholder="Логин (можно кириллицей)">
+      <input type="password" id="newPassword" placeholder="Пароль (можно кириллицей)">
+      <select id="newRole">
+        <option value="user">Пользователь</option>
+        <option value="admin">Администратор</option>
+      </select>
+      <button onclick="createUser()">Добавить</button>
+      <span id="usersStatus" class="status"></span>
+    </div>
+    <div id="usersList" class="users-list"></div>
+  </div>
 
   <div class="topbar">
     <b>Месяц:</b>
@@ -57,7 +77,7 @@
     </select>
     <button class="gray btn-sm" onclick="refreshMonths()" title="Обновить список месяцев с Диска">⟳ Обновить</button>
     <span id="monthStatus"></span>
-    <span class="hint">список месяцев проверяется автоматически; данные — по запросу</span>
+    <span class="hint">данные синхронизируются с водителями каждые 10 минут</span>
   </div>
 
   <!-- Вкладки -->
@@ -87,6 +107,15 @@
           <span class="count" id="nameCount">—</span>
         </div>
         <div class="listbox" id="nameListBox" role="listbox"></div>
+
+        <div class="collections-row">
+          <input type="text" id="nameCollName" placeholder="Название подборки…">
+          <button class="gray btn-sm" onclick="saveCollection('name')">💾 Сохранить подборку</button>
+          <select id="nameCollSelect" onchange="applyCollection('name', this.value)">
+            <option value="">— загрузить подборку —</option>
+          </select>
+          <button class="gray btn-sm" onclick="deleteCollection('name')">🗑 Удалить</button>
+        </div>
       </section>
 
       <section class="module">
@@ -144,6 +173,15 @@
           <span class="count" id="sheetCount">—</span>
         </div>
         <div class="listbox" id="sheetListBox" role="listbox"></div>
+
+        <div class="collections-row">
+          <input type="text" id="sheetCollName" placeholder="Название подборки…">
+          <button class="gray btn-sm" onclick="saveCollection('sheet')">💾 Сохранить подборку</button>
+          <select id="sheetCollSelect" onchange="applyCollection('sheet', this.value)">
+            <option value="">— загрузить подборку —</option>
+          </select>
+          <button class="gray btn-sm" onclick="deleteCollection('sheet')">🗑 Удалить</button>
+        </div>
       </section>
 
       <section class="module">
