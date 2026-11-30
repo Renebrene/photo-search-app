@@ -193,6 +193,21 @@ function setFooter(text, isError) {
 
 /* ================= ЗАГРУЗКА МЕСЯЦЕВ ================= */
 
+function fillMonthSelect(months) {
+  const sel = document.getElementById('monthSelect');
+  sel.innerHTML = '';
+  months.forEach(function (m) {
+    const o = document.createElement('option');
+    o.value = m.id;
+    o.textContent = m.name;
+    sel.appendChild(o);
+  });
+  const all = document.createElement('option');
+  all.value = 'ALL';
+  all.textContent = '— ВСЕ МЕСЯЦЫ (загрузка по запросу) —';
+  sel.appendChild(all);
+}
+
 async function loadMonths() {
   const statusEl = document.getElementById('monthStatus');
   const stop = startTicker(statusEl, 'Загружаю список месяцев');
@@ -201,26 +216,12 @@ async function loadMonths() {
     const months = await fetchJSON('/api/listMonths', null, 120000);
     stop();
 
-    const sel = document.getElementById('monthSelect');
-    sel.innerHTML = '';
-
     if (!Array.isArray(months) || !months.length) {
       statusEl.innerText = 'Не найдены Google Таблицы с названиями месяцев.';
       return;
     }
 
-    months.forEach(function (m) {
-      const o = document.createElement('option');
-      o.value = m.id;
-      o.textContent = m.name;
-      sel.appendChild(o);
-    });
-
-    const all = document.createElement('option');
-    all.value = 'ALL';
-    all.textContent = '— ВСЕ МЕСЯЦЫ (загрузка по запросу) —';
-    sel.appendChild(all);
-
+    fillMonthSelect(months);
     loadScope(months[0].id);
   } catch (err) {
     stop();
@@ -228,15 +229,54 @@ async function loadMonths() {
   }
 }
 
+/** Принудительно проверить Диск на новые месяцы, не трогая текущий выбор. */
+async function refreshMonths() {
+  const statusEl = document.getElementById('monthStatus');
+  const sel = document.getElementById('monthSelect');
+  const prev = sel.value;
+  const before = {};
+  Array.from(sel.options).forEach(function (o) { if (o.value) before[o.value] = o.textContent; });
+
+  const stop = startTicker(statusEl, 'Проверяю новые месяцы');
+  try {
+    const months = await fetchJSON('/api/listMonths?refresh=1', null, 180000);
+    stop();
+
+    if (!Array.isArray(months) || !months.length) {
+      statusEl.innerText = 'Не найдены Google Таблицы с названиями месяцев.';
+      return;
+    }
+
+    const added = months.filter(function (m) { return !before[m.id]; }).map(function (m) { return m.name; });
+    fillMonthSelect(months);
+
+    if (prev === 'ALL') sel.value = 'ALL';
+    else if (prev && months.some(function (m) { return m.id === prev; })) sel.value = prev;
+
+    statusEl.innerText = added.length
+      ? 'Новые месяцы: ' + added.join(', ')
+      : 'Месяцев: ' + months.length + ' — новых нет';
+
+    // После обновления списка месяцев перезагружаем данные выбранного месяца:
+    // loadScope() сам пересчитает все фильтры (name/sheet/dates) из свежего CUR.
+    const freshId = sel.value;
+    loadScope(freshId && months.some(function (m) { return m.id === freshId; }) ? freshId : months[0].id, true);
+  } catch (err) {
+    stop();
+    showError(statusEl, 'Ошибка обновления списка месяцев', err.message, refreshMonths);
+  }
+}
+
 /* ================= ЗАГРУЗКА ДАННЫХ ================= */
 
-async function loadScope(scope) {
+async function loadScope(scope, fresh) {
   CUR = null;
   const statusEl = document.getElementById('monthStatus');
   const stop = startTicker(statusEl, 'Загружаю данные месяца');
 
   try {
-    const data = await fetchJSON('/api/getData?scope=' + encodeURIComponent(scope), null, 180000);
+    const url = '/api/getData?scope=' + encodeURIComponent(scope) + (fresh ? '&fresh=1' : '');
+    const data = await fetchJSON(url, null, 180000);
     stop();
     CUR = data;
     LAST_SCOPE = CUR.scope || '';

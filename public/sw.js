@@ -1,4 +1,4 @@
-const CACHE_NAME = 'photo-search-v2';
+const CACHE_NAME = 'photo-search-v3';
 const PRECACHE_URLS = [
   '/',
   '/index.html',

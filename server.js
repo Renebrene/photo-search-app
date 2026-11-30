@@ -35,7 +35,7 @@ const PORT = process.env.PORT || 8443;
 
 /* ================= НАСТРОЙКИ ================= */
 // URL вашего развёрнутого Google Apps Script веб-приложения
-const APPS_SCRIPT_URL = 'https://script.google.com/macros/s/AKfycbzGPUFT1AOAgkmDfK-TYk8F0D3__gsm-Dn8_XUbz2lm9rH20oOR2qaKoBUJ1xLa_FnC/exec';
+const APPS_SCRIPT_URL = 'https://script.google.com/macros/s/AKfycby7xy2g0D1UJLw_UCdEo9QAgqZh5TSkJ21NgMJBng54q5SQ148pdMvrN7cVSQDiMT8HWg/exec';
 
 // Учётные данные
 const USERS = {
@@ -50,6 +50,9 @@ const REQUEST_TIMEOUT = 90000; // 90 сек на попытку
 db.load();
 const CURRENT_REFRESH_MS = 10 * 60 * 1000; // текущий месяц обновляем раз в 10 минут
 const FULL_SYNC_MS = 24 * 60 * 60 * 1000;   // полная перевыгрузка раз в сутки
+const LIST_CACHE_MS = 60 * 1000;            // список месяцев держим в памяти не дольше минуты
+let listCache = null;
+let listCacheAt = 0;
 
 /* ================= СЕССИИ ================= */
 app.use(session({
@@ -215,15 +218,32 @@ function cacheSet(key, value, ttlMs) {
 
 /* ================= API ENDPOINTS ================= */
 
-/** Получить список месяцев — мгновенно из локальной базы */
+/**
+ * Получить список месяцев.
+ * Раз в минуту (или по кнопке «Обновить») сверяемся с Apps Script,
+ * чтобы только что созданный месяц появлялся без ожидания суток.
+ * При ошибке сети отдаём локальный индекс.
+ */
 app.get('/api/listMonths', requireAuth, async (req, res) => {
-  const local = db.getIndex();
-  if (local) return res.json(local);
+  const force = req.query.refresh === '1';
+  if (!force && listCache && Date.now() - listCacheAt < LIST_CACHE_MS) {
+    return res.json(listCache);
+  }
   try {
-    const months = await callAppsScript('listMonths');
-    if (Array.isArray(months) && months.length) db.saveIndex(months);
-    res.json(months);
+    const r = await db.refreshIndex(callAppsScript);
+    if (r.added && r.added.length) {
+      console.log('[listMonths] новые месяцы: ' + r.added.join(', '));
+    }
+    listCache = db.getIndex();
+    listCacheAt = Date.now();
+    return res.json(listCache);
   } catch (e) {
+    const local = db.getIndex();
+    if (local) {
+      listCache = local;
+      listCacheAt = Date.now();
+      return res.json(local);
+    }
     res.status(500).json({ error: 'Ошибка при получении списка месяцев: ' + e.message });
   }
 });
@@ -232,21 +252,26 @@ app.get('/api/listMonths', requireAuth, async (req, res) => {
 app.get('/api/getData', requireAuth, async (req, res) => {
   const { scope } = req.query;
   if (!scope) return res.status(400).json({ error: 'Не указан параметр scope' });
+  const fresh = req.query.fresh === '1'; // принудительная перевыгрузка из Google
 
-  if (scope === 'ALL') {
-    const all = db.getAll();
-    if (all.months.length && all.months.some(m => m.data && m.data.sheets && m.data.sheets.length)) {
-      return res.json(all);
+  if (!fresh) {
+    if (scope === 'ALL') {
+      const all = db.getAll();
+      if (all.months.length && all.months.some(m => m.data && m.data.sheets && m.data.sheets.length)) {
+        return res.json(all);
+      }
+    } else {
+      const local = db.getMonth(scope);
+      if (local) return res.json(local);
     }
-  } else {
-    const local = db.getMonth(scope);
-    if (local) return res.json(local);
   }
 
-  // В базе нет — один раз подтягиваем из Apps Script и сохраняем надолго
+  // В базе нет (или запрошен fresh=1) — подтягиваем из Apps Script и сохраняем
   const t0 = Date.now();
   try {
-    const result = await callAppsScript('getData', { scope });
+    const params = { scope };
+    if (fresh) params.fresh = '1';   // GAS сбросит свой 6-часовой кэш перед чтением
+    const result = await callAppsScript('getData', params);
     if (result && result.months) db.saveMonth(scope, result);
     console.log('[getData ' + String(scope).slice(0, 8) + '] (из Apps Script) ' + ((Date.now() - t0) / 1000).toFixed(2) + 's');
     res.json(result);
@@ -261,6 +286,8 @@ app.post('/api/sync', requireAuth, async (req, res) => {
   const result = await db.syncAll(callAppsScript, (done, total, name) => {
     console.log('[sync] ' + done + '/' + total + ' ' + name);
   });
+  listCache = db.getIndex();
+  listCacheAt = Date.now();
   res.json(result);
 });
 
@@ -268,8 +295,9 @@ app.post('/api/sync', requireAuth, async (req, res) => {
 app.get('/api/dbStatus', requireAuth, (req, res) => {
   res.json({
     months: db.getIndex() ? db.getIndex().length : 0,
-    loaded: db.getMeta().months || 0,
+    loaded: db.getLoadedCount(),
     lastSync: db.getMeta().lastSync || null,
+    lastIndexSync: db.getMeta().lastIndexSync || null,
     lastCurrentSync: db.getMeta().lastCurrentSync || null,
     syncing: db.isSyncing(),
     current: db.getCurrent() && db.getCurrent().months && db.getCurrent().months[0]
@@ -341,8 +369,11 @@ app.post('/api/exportXlsx', requireAuth, async (req, res) => {
 app.post('/api/refreshCache', requireAuth, async (req, res) => {
   try {
     const result = await callAppsScript('refreshCache');
+    const indexResult = await db.refreshIndex(callAppsScript);
     const currentResult = await db.syncCurrent(callAppsScript);
-    res.json({ result, current: currentResult });
+    listCache = db.getIndex();
+    listCacheAt = Date.now();
+    res.json({ result, index: indexResult, current: currentResult });
   } catch (e) {
     res.status(500).json({ error: 'Ошибка при обновлении кэша: ' + e.message });
   }
@@ -369,9 +400,28 @@ app.use((err, req, res, next) => {
 
 /* ================= ЗАПУСК ================= */
 app.listen(PORT, () => {
-  // Периодически обновляем только текущий месяц — это дешевле полной синхронизации.
+  // При старте сразу проверяем, не появились ли новые месяцы на Диске.
+  db.refreshIndex(callAppsScript)
+    .then(r => {
+      listCache = db.getIndex();
+      listCacheAt = Date.now();
+      console.log('[startup-index] ' + JSON.stringify(r));
+    })
+    .catch(e => console.log('[startup-index] FAIL ' + e.message));
+
+  // Каждые 10 минут: список месяцев + текущий месяц.
   setInterval(async () => {
     if (db.isSyncing()) return;
+    try {
+      const idx = await db.refreshIndex(callAppsScript);
+      if (idx.added && idx.added.length) {
+        listCache = db.getIndex();
+        listCacheAt = Date.now();
+        console.log('[auto-index] новые месяцы: ' + idx.added.join(', '));
+      }
+    } catch (e) {
+      console.log('[auto-index] ' + e.message);
+    }
     const r = await db.syncCurrent(callAppsScript);
     console.log('[auto-refresh] ' + JSON.stringify(r));
   }, CURRENT_REFRESH_MS).unref();
@@ -379,6 +429,8 @@ app.listen(PORT, () => {
   setInterval(async () => {
     if (db.isSyncing()) return;
     const r = await db.syncAll(callAppsScript);
+    listCache = db.getIndex();
+    listCacheAt = Date.now();
     console.log('[auto-sync] ' + JSON.stringify(r));
   }, FULL_SYNC_MS).unref();
 

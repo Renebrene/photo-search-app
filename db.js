@@ -30,6 +30,8 @@ const monthData = new Map();      // id -> результат getData для о�
 let current = null;               // результат getData для текущего месяца
 let meta = {};                    // { lastSync, lastCurrentSync, ... }
 let syncing = false;
+let indexRefreshing = null;       // защита от параллельных обновлений списка
+let loadingMissing = false;       // идёт догрузка отсутствующих месяцев
 
 function ensureDirs() {
   fs.mkdirSync(MONTHS_DIR, { recursive: true });
@@ -42,7 +44,9 @@ function readJSON(file, fallback) {
 
 function writeJSON(file, value) {
   ensureDirs();
-  const tmp = file + '.tmp';
+  // Уникальный временный файл: запись одного и того же месяца может идти
+  // параллельно (фоновая догрузка + обновление текущего месяца).
+  const tmp = file + '.' + process.pid + '.' + Math.random().toString(36).slice(2) + '.tmp';
   fs.writeFileSync(tmp, JSON.stringify(value));
   fs.renameSync(tmp, file);
 }
@@ -67,6 +71,7 @@ function load() {
 function safeName(id) { return String(id).replace(/[^A-Za-z0-9_-]/g, '_'); }
 
 function getIndex() { return index && index.months ? index.months : null; }
+function getLoadedCount() { return monthData.size; }
 function getMonth(id) { return monthData.get(id) || null; }
 function getCurrent() { return current; }
 function getMeta() { return meta; }
@@ -83,13 +88,30 @@ function getAll() {
   return { scope: 'ALL', months };
 }
 
-/** Сохранить список месяцев. */
+/**
+ * Сохранить список месяцев.
+ * Новые месяцы идут первыми; старые, которых нет в ответе GAS (например,
+ * файлы из другого аккаунта), сохраняются — их локальные данные остаются
+ * доступными и не удаляются.
+ */
 function saveIndex(months) {
-  index = { months: months.map(m => ({ id: m.id, name: m.name })), updatedAt: new Date().toISOString() };
+  const seen = new Set();
+  const merged = [];
+  (months || []).forEach(function (m) {
+    if (!m || !m.id || seen.has(m.id)) return;
+    seen.add(m.id);
+    merged.push({ id: m.id, name: m.name });
+  });
+  (getIndex() || []).forEach(function (m) {
+    if (!m || !m.id || seen.has(m.id)) return;
+    seen.add(m.id);
+    merged.push({ id: m.id, name: m.name });
+  });
+  index = { months: merged, updatedAt: new Date().toISOString() };
   writeJSON(INDEX_FILE, index);
-  // Удалить файлы месяцев, которых больше нет на Диске
+  // Удаляем файлы только для месяцев, которых нет ни в новом, ни в старом списке
   if (fs.existsSync(MONTHS_DIR)) {
-    const valid = new Set(index.months.map(m => safeName(m.id) + '.json'));
+    const valid = new Set(merged.map(m => safeName(m.id) + '.json'));
     for (const f of fs.readdirSync(MONTHS_DIR)) {
       if (f.endsWith('.json') && !valid.has(f)) fs.unlinkSync(path.join(MONTHS_DIR, f));
     }
@@ -157,6 +179,66 @@ async function syncAll(callAppsScript, onProgress) {
   }
 }
 
+/**
+ * Обновить только список месяцев (без полной перевыгрузки).
+ * Нужен, чтобы новый месяц появлялся в приложении сразу после создания
+ * Google-таблицы, а не ждал суточной синхронизации.
+ */
+async function refreshIndex(callAppsScript) {
+  if (indexRefreshing) return indexRefreshing;
+  indexRefreshing = (async () => {
+    const t0 = Date.now();
+    const months = await callAppsScript('listMonths');
+    if (!Array.isArray(months) || !months.length) {
+      throw new Error('Пустой список месяцев от Apps Script');
+    }
+    const oldIds = new Set((getIndex() || []).map(m => m.id));
+    const added = months.filter(m => !oldIds.has(m.id));
+    saveIndex(months);
+    meta.lastIndexSync = new Date().toISOString();
+    meta.months = months.length;
+    writeJSON(META_FILE, meta);
+
+    // Новые месяцы догружаем в фоне, чтобы не задерживать ответ клиенту.
+    if (added.length && !syncing) {
+      fillMissingMonths(callAppsScript).catch(e => {
+        console.log('[db] догрузка новых месяцев не удалась: ' + e.message);
+      });
+    }
+    return {
+      ok: true,
+      months: months.length,
+      added: added.map(m => m.name),
+      seconds: (Date.now() - t0) / 1000
+    };
+  })();
+  try {
+    return await indexRefreshing;
+  } finally {
+    indexRefreshing = null;
+  }
+}
+
+/** Догрузить данные месяцев, которых ещё нет в памяти (например, только что созданных). */
+async function fillMissingMonths(callAppsScript) {
+  if (loadingMissing) return;
+  loadingMissing = true;
+  try {
+    for (const m of (getIndex() || [])) {
+      if (monthData.has(m.id)) continue;
+      try {
+        const result = await callAppsScript('getData', { scope: m.id });
+        saveMonth(m.id, result);
+        console.log('[db] догружен новый месяц: ' + m.name);
+      } catch (e) {
+        console.log('[db] не удалось догрузить ' + m.name + ': ' + e.message);
+      }
+    }
+  } finally {
+    loadingMissing = false;
+  }
+}
+
 /** Обновить только текущий месяц (быстро). */
 async function syncCurrent(callAppsScript) {
   const months = getIndex() || [];
@@ -173,6 +255,7 @@ async function syncCurrent(callAppsScript) {
 }
 
 module.exports = {
-  load, getIndex, getMonth, getCurrent, getMeta, isSyncing,
-  getAll, saveIndex, saveMonth, syncAll, syncCurrent, isCurrentMonthName
+  load, getIndex, getLoadedCount, getMonth, getCurrent, getMeta, isSyncing,
+  getAll, saveIndex, saveMonth, syncAll, syncCurrent, isCurrentMonthName,
+  refreshIndex, fillMissingMonths
 };
