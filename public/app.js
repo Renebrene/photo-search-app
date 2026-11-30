@@ -257,10 +257,43 @@ async function refreshMonths() {
       ? 'Новые месяцы: ' + added.join(', ')
       : 'Месяцев: ' + months.length + ' — новых нет';
 
-    // После обновления списка месяцев перезагружаем данные выбранного месяца:
-    // loadScope() сам пересчитает все фильтры (name/sheet/dates) из свежего CUR.
+    // После обновления списка месяцев перезагружаем данные выбранного месяца.
+    // loadScope() пересчитает все фильтры (name/sheet/dates) из свежего CUR,
+    // затем повторно выполним поиск на активной вкладке — результаты тоже станут свежими.
+    const hadSearch = !!LAST_EXPORT;
+    const activeTab = (document.querySelector('.tab.active') || {}).getAttribute
+      ? document.querySelector('.tab.active').getAttribute('data-tab') : 'names';
+    // loadScope() очищает поля и выбранные элементы — сохраняем их, чтобы повторить поиск
+    const snap = {
+      nameQ: document.getElementById('nameInput').value,
+      sheetQ: document.getElementById('sheetInput').value,
+      dateQ: document.getElementById('dateInput').value,
+      names: Array.from(selNames),
+      sheets: Array.from(selSheets),
+      dates: Array.from(selDates),
+      exact: document.getElementById('exactChk').checked
+    };
     const freshId = sel.value;
-    loadScope(freshId && months.some(function (m) { return m.id === freshId; }) ? freshId : months[0].id, true);
+    const targetId = freshId && months.some(function (m) { return m.id === freshId; }) ? freshId : months[0].id;
+    await loadScope(targetId, true);
+
+    // Восстанавливаем запрос/выбор и перерисовываем списки с актуальными данными
+    document.getElementById('nameInput').value = snap.nameQ;
+    document.getElementById('sheetInput').value = snap.sheetQ;
+    document.getElementById('dateInput').value = snap.dateQ;
+    document.getElementById('exactChk').checked = snap.exact;
+    selNames = new Set(snap.names);
+    selSheets = new Set(snap.sheets);
+    selDates = new Set(snap.dates);
+    renderList('nameListBox', NAME_ITEMS, snap.nameQ, selNames, 'name');
+    renderList('sheetListBox', SHEET_ITEMS, snap.sheetQ, selSheets, 'sheet');
+    renderList('dateListBox', DATE_ITEMS, snap.dateQ, selDates, 'date');
+
+    if (hadSearch) {
+      if (activeTab === 'dates') searchByDates();
+      else if (activeTab === 'sheets') searchBySheet(false);
+      else searchByName();
+    }
   } catch (err) {
     stop();
     showError(statusEl, 'Ошибка обновления списка месяцев', err.message, refreshMonths);
@@ -286,11 +319,13 @@ async function loadScope(scope, fresh) {
       fillLists();
       statusEl.innerText = 'Файлов в выборке: ' + CUR.months.length;
     }
+    // Очищаем результаты всех трёх вкладок: они должны строиться из свежего CUR
     clearName();
     clearSheet();
+    clearDates();
   } catch (e) {
     stop();
-    showError(statusEl, 'Ошибка загрузки данных', e.message, function () { loadScope(scope); });
+    showError(statusEl, 'Ошибка загрузки данных', e.message, function () { loadScope(scope, fresh); });
   }
 }
 
