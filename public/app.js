@@ -139,6 +139,8 @@ function showMainApp() {
   if (diagnoseBtn) diagnoseBtn.style.display = isAdmin ? '' : 'none';
   const usersBtn = document.getElementById('usersBtn');
   if (usersBtn) usersBtn.style.display = isAdmin ? '' : 'none';
+  const statsBtn = document.getElementById('statsBtn');
+  if (statsBtn) statsBtn.style.display = isAdmin ? '' : 'none';
 
   loadPreferences().then(function () {
     loadCollections('name');
@@ -207,6 +209,17 @@ function setFooter(text, isError) {
   }
 }
 
+/** Записать действие в серверный журнал (не блокирует UI) */
+async function logClientAction(action, detail) {
+  try {
+    await fetch('/api/activity', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ action: action, detail: detail || '' })
+    });
+  } catch (e) {}
+}
+
 /* ================= ЗАГРУЗКА МЕСЯЦЕВ ================= */
 
 function fillMonthSelect(months) {
@@ -254,6 +267,7 @@ async function refreshMonths() {
   Array.from(sel.options).forEach(function (o) { if (o.value) before[o.value] = o.textContent; });
 
   const stop = startTicker(statusEl, 'Проверяю новые месяцы');
+  logClientAction('refreshMonths', 'Проверка Диска');
   try {
     const months = await fetchJSON('/api/listMonths?refresh=1', null, 180000);
     stop();
@@ -545,6 +559,7 @@ function searchByName() {
     rows: out.map(function (r) { return [r.month, r.dates.join(', '), r.sheet, r.names]; })
   };
   scheduleSaveState();
+  logClientAction('search', 'названия: ' + (useSelection ? 'выбрано ' + selNames.size : q));
 }
 
 function clearName() {
@@ -611,6 +626,7 @@ function searchBySheet(showAll) {
     rows: out.map(function (r) { return [r.month, r.dates.join(', '), r.sheet, r.name]; })
   };
   scheduleSaveState();
+  logClientAction('search', 'адреса: ' + (useSelection ? 'выбрано ' + selSheets.size : q));
 }
 
 function clearSheet() {
@@ -677,6 +693,7 @@ function searchByDates() {
     rows: out.map(function (r) { return [r.month, r.dates.join(', '), r.sheet, r.name]; })
   };
   scheduleSaveState();
+  logClientAction('search', 'даты: ' + (useSelection ? 'выбрано ' + selDates.size : q));
 }
 
 function clearDates() {
@@ -705,6 +722,7 @@ function switchTab(tab) {
     renderList('sheetListBox', SHEET_ITEMS, document.getElementById('sheetInput').value, selSheets, 'sheet');
   }
   scheduleSaveState();
+  logClientAction('tab', tab);
 }
 
 /* ================= АВТОСОХРАНЕНИЕ СОСТОЯНИЯ ================= */
@@ -950,6 +968,54 @@ async function deleteCollection(kind) {
     setFooter('Подборка удалена', false);
   } catch (e) {
     setFooter('❌ Ошибка удаления подборки: ' + e.message, true);
+  }
+}
+
+/* ================= СТАТИСТИКА ДЕЙСТВИЙ (АДМИН) ================= */
+
+const ACTION_LABELS = {
+  login: 'Логины', logout: 'Выходы', search: 'Поиски', tab: 'Смена вкладок',
+  refreshMonths: 'Обновление списка', refreshCache: 'Обновление кэша', sync: 'Синхронизации',
+  collection_create: 'Создание подборок', collection_delete: 'Удаление подборок',
+  user_create: 'Создание пользователей', user_delete: 'Удаление пользователей',
+  export: 'Экспорты', preferences: 'Настройки'
+};
+
+function toggleStatsPanel() {
+  var panel = document.getElementById('statsPanel');
+  if (!panel) return;
+  var show = panel.style.display === 'none';
+  panel.style.display = show ? '' : 'none';
+  if (show) loadStats();
+}
+
+async function loadStats() {
+  try {
+    var s = await fetchJSON('/api/stats?limit=50');
+    var sum = document.getElementById('statsSummary');
+    sum.innerHTML = '';
+    var totalBox = document.createElement('div');
+    totalBox.className = 'stat-box';
+    totalBox.innerHTML = '<b>' + (s.total || 0) + '</b><span>всего событий</span>';
+    sum.appendChild(totalBox);
+    Object.keys(s.summary || {}).sort(function (a, b) { return s.summary[b] - s.summary[a]; }).forEach(function (key) {
+      var box = document.createElement('div');
+      box.className = 'stat-box';
+      box.innerHTML = '<b>' + s.summary[key] + '</b><span>' + esc(ACTION_LABELS[key] || key) + '</span>';
+      sum.appendChild(box);
+    });
+
+    var recent = document.getElementById('statsRecent');
+    var html = '<table><tr><th>Время</th><th>Пользователь</th><th>Действие</th><th>Детали</th></tr>';
+    (s.recent || []).forEach(function (e) {
+      var ts = e.ts ? e.ts.replace('T', ' ').slice(0, 19) : '';
+      html += '<tr><td>' + esc(ts) + '</td><td>' + esc(e.user) + '</td><td>' +
+              esc(ACTION_LABELS[e.action] || e.action) + '</td><td>' + esc(e.detail || '') + '</td></tr>';
+    });
+    html += '</table>';
+    recent.innerHTML = html;
+  } catch (e) {
+    setFooter('❌ Ошибка загрузки статистики: ' + e.message, true);
   }
 }
 

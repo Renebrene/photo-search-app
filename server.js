@@ -94,10 +94,14 @@ app.post('/api/login', (req, res) => {
     role: user.role || 'user',
     collectionMode: user.collectionMode || 'global'
   };
+  store.logActivity(username, 'login', 'Вход в систему');
   res.json({ success: true, user: req.session.user });
 });
 
 app.post('/api/logout', (req, res) => {
+  if (req.session && req.session.user) {
+    store.logActivity(req.session.user.username, 'logout', 'Выход из системы');
+  }
   req.session.destroy();
   res.json({ success: true });
 });
@@ -119,6 +123,7 @@ app.post('/api/users', requireAuth, requireAdmin, (req, res) => {
   const { username, password, role } = req.body || {};
   const r = store.addUser(username, password, role);
   if (!r.ok) return res.status(400).json({ error: r.error });
+  store.logActivity(req.session.user.username, 'user_create', 'Создан: ' + username + ' (' + r.user.role + ')');
   res.json(r);
 });
 
@@ -130,7 +135,22 @@ app.post('/api/users/delete', requireAuth, requireAdmin, (req, res) => {
   }
   const r = store.deleteUser(username);
   if (!r.ok) return res.status(400).json({ error: r.error });
+  store.logActivity(req.session.user.username, 'user_delete', 'Удалён: ' + username);
   res.json(r);
+});
+
+/* ================= ЖУРНАЛ ДЕЙСТВИЙ ================= */
+app.post('/api/activity', requireAuth, (req, res) => {
+  const { action, detail } = req.body || {};
+  // Разрешаем только поиск/открытие вкладок/обновление списка — остальное пишется на сервере
+  const allowed = ['search', 'tab', 'refreshMonths'];
+  if (allowed.indexOf(action) === -1) return res.status(400).json({ error: 'Неизвестное действие' });
+  store.logActivity(req.session.user.username, action, detail);
+  res.json({ ok: true });
+});
+
+app.get('/api/stats', requireAuth, requireAdmin, (req, res) => {
+  res.json(store.getActivityStats(req.query.limit));
 });
 
 /* ================= НАСТРОЙКИ ПОЛЬЗОВАТЕЛЯ ================= */
@@ -157,6 +177,9 @@ app.post('/api/preferences', requireAuth, (req, res) => {
     out.showAllCollections = r.showAllCollections;
     req.session.user.showAllCollections = r.showAllCollections;
   }
+  if (Object.keys(out).length) {
+    store.logActivity(req.session.user.username, 'preferences', JSON.stringify(out));
+  }
   res.json(out);
 });
 
@@ -170,12 +193,15 @@ app.post('/api/collections', requireAuth, (req, res) => {
   const { kind, name, values, monthId, monthName } = req.body || {};
   const r = store.addCollection(req.session.user.username, kind, name, values, monthId, monthName);
   if (!r.ok) return res.status(400).json({ error: r.error });
+  store.logActivity(req.session.user.username, 'collection_create', name + ' [' + kind + '] ' + (monthName || ''));
   res.json(r);
 });
 
 app.post('/api/collections/delete', requireAuth, (req, res) => {
   const { id } = req.body || {};
-  res.json(store.deleteCollection(req.session.user.username, id));
+  const r = store.deleteCollection(req.session.user.username, id);
+  if (r.ok) store.logActivity(req.session.user.username, 'collection_delete', id);
+  res.json(r);
 });
 
 /* ================= СОХРАНЕНИЕ СОСТОЯНИЯ UI ================= */
@@ -370,6 +396,7 @@ app.post('/api/sync', requireAuth, async (req, res) => {
   });
   listCache = db.getIndex();
   listCacheAt = Date.now();
+  store.logActivity(req.session.user.username, 'sync', 'Полная синхронизация месяцев');
   res.json(result);
 });
 
@@ -447,6 +474,7 @@ app.post('/api/exportXlsx', requireAuth, async (req, res) => {
   const fileName = safe('Информация по фотоотчетам за ' + label + ' от ' + stamp) + '.xlsx';
   res.setHeader('Content-Type', 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet');
   res.setHeader('Content-Disposition', "attachment; filename*=UTF-8''" + encodeURIComponent(fileName));
+  store.logActivity(req.session.user.username, 'export', fileName);
   res.send(buffer);
 });
 
@@ -458,6 +486,7 @@ app.post('/api/refreshCache', requireAuth, async (req, res) => {
     const currentResult = await db.syncCurrent(callAppsScript);
     listCache = db.getIndex();
     listCacheAt = Date.now();
+    store.logActivity(req.session.user.username, 'refreshCache', 'Кэш обновлён вручную');
     res.json({ result, index: indexResult, current: currentResult });
   } catch (e) {
     res.status(500).json({ error: 'Ошибка при обновлении кэша: ' + e.message });

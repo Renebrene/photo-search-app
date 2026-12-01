@@ -9,10 +9,13 @@ const DATA_DIR = path.join(__dirname, 'data');
 const USERS_FILE = path.join(DATA_DIR, 'users.json');
 const COLLECTIONS_FILE = path.join(DATA_DIR, 'collections.json');
 const STATE_FILE = path.join(DATA_DIR, 'state.json');
+const ACTIVITY_FILE = path.join(DATA_DIR, 'activity.json');
+const ACTIVITY_LIMIT = 5000;
 
 let users = {};
 let collections = {}; // username -> [{id, kind, name, values, createdAt}]
 let states = {};      // username -> state object
+let activity = [];    // [{ts, user, action, detail}]
 
 function readJSON(file, fallback) {
   try { return JSON.parse(fs.readFileSync(file, 'utf8')); }
@@ -37,7 +40,9 @@ function load() {
   }
   collections = readJSON(COLLECTIONS_FILE, {});
   states = readJSON(STATE_FILE, {});
-  console.log('[store] пользователей: ' + Object.keys(users).length);
+  activity = readJSON(ACTIVITY_FILE, []);
+  if (!Array.isArray(activity)) activity = [];
+  console.log('[store] пользователей: ' + Object.keys(users).length + ', событий: ' + activity.length);
 }
 
 function getUsers() {
@@ -155,8 +160,38 @@ function loadState(username) {
   return states[String(username)] || null;
 }
 
+/** Записать событие действия пользователя */
+function logActivity(username, action, detail) {
+  activity.push({
+    ts: new Date().toISOString(),
+    user: String(username || ''),
+    action: String(action || '').slice(0, 60),
+    detail: String(detail || '').slice(0, 200)
+  });
+  if (activity.length > ACTIVITY_LIMIT) activity = activity.slice(-ACTIVITY_LIMIT);
+  writeJSON(ACTIVITY_FILE, activity);
+}
+
+/** Сводка и последние события (для админки) */
+function getActivityStats(limit) {
+  const summary = {};
+  const perUser = {};
+  activity.forEach(function (e) {
+    summary[e.action] = (summary[e.action] || 0) + 1;
+    if (!perUser[e.user]) perUser[e.user] = {};
+    perUser[e.user][e.action] = (perUser[e.user][e.action] || 0) + 1;
+  });
+  const n = Math.max(1, Math.min(200, parseInt(limit, 10) || 30));
+  return {
+    total: activity.length,
+    summary: summary,
+    perUser: perUser,
+    recent: activity.slice(-n).reverse()
+  };
+}
+
 module.exports = {
   load, getUsers, getUser, setCollectionMode, setShowAllCollections, addUser, deleteUser,
   listCollections, addCollection, deleteCollection,
-  saveState, loadState
+  saveState, loadState, logActivity, getActivityStats
 };

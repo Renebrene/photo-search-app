@@ -7,7 +7,7 @@
   <link rel="apple-touch-icon" href="/icons/apple-touch-icon.png">
   <link rel="manifest" href="/manifest.json">
   <title>Поиск по фотоотчётам</title>
-  <link rel="stylesheet" href="/style.css?v=16">
+  <link rel="stylesheet" href="/style.css?v=17">
 </head>
 <body>
 
@@ -47,6 +47,7 @@
     <div class="user-bar">
       <span id="userGreeting"></span>
       <button class="btn-gray btn-sm" id="usersBtn" onclick="toggleUsersPanel()" style="display:none">👥 Пользователи</button>
+      <button class="btn-gray btn-sm" id="statsBtn" onclick="toggleStatsPanel()" style="display:none">📊 Статистика</button>
       <button class="btn-gray btn-sm" onclick="handleLogout()">Выйти</button>
     </div>
   </header>
@@ -68,6 +69,17 @@
       <span id="usersStatus" class="status"></span>
     </div>
     <div id="usersList" class="users-list"></div>
+  </div>
+
+  <!-- Панель статистики действий (только админ) -->
+  <div id="statsPanel" class="users-panel" style="display:none">
+    <div class="users-head">
+      <b>📊 Статистика действий</b>
+      <button class="gray btn-sm" onclick="toggleStatsPanel()">Закрыть</button>
+    </div>
+    <div id="statsSummary" class="stats-summary"></div>
+    <div class="users-head" style="margin-top:10px"><b>Последние события</b></div>
+    <div id="statsRecent" class="stats-recent"></div>
   </div>
 
   <div class="topbar">

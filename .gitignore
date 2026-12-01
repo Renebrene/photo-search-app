@@ -5,3 +5,4 @@ node_modules/
 data/users.json
 data/collections.json
 data/state.json
+data/activity.json
