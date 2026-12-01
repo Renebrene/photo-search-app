@@ -127,6 +127,14 @@ function showAuthScreen() {
   document.getElementById('loadingScreen').classList.remove('active');
   document.getElementById('mainApp').classList.remove('active');
   document.getElementById('loginForm').reset();
+  ['usersBtn', 'statsBtn'].forEach(function (id) {
+    var b = document.getElementById(id);
+    if (b) b.classList.remove('active');
+  });
+  ['usersPanel', 'statsPanel'].forEach(function (id) {
+    var p = document.getElementById(id);
+    if (p) p.style.display = 'none';
+  });
 }
 
 function showMainApp() {
@@ -986,7 +994,31 @@ function toggleStatsPanel() {
   if (!panel) return;
   var show = panel.style.display === 'none';
   panel.style.display = show ? '' : 'none';
-  if (show) loadStats();
+  if (show) {
+    // Закрываем панель пользователей, если она была открыта
+    var usersPanel = document.getElementById('usersPanel');
+    if (usersPanel) usersPanel.style.display = 'none';
+    var usersBtn = document.getElementById('usersBtn');
+    if (usersBtn) usersBtn.classList.remove('active');
+    loadStats();
+  }
+  var btn = document.getElementById('statsBtn');
+  if (btn) btn.classList.toggle('active', show);
+}
+
+/** Старые записи были в UTC-ISO — приводим их к МСК */
+function formatMskTime(ts) {
+  if (!ts) return '';
+  if (ts.indexOf('T') === -1) return ts;
+  try {
+    return new Intl.DateTimeFormat('ru-RU', {
+      timeZone: 'Europe/Moscow',
+      day: '2-digit', month: '2-digit', year: 'numeric',
+      hour: '2-digit', minute: '2-digit', second: '2-digit', hour12: false
+    }).format(new Date(ts));
+  } catch (e) {
+    return ts;
+  }
 }
 
 async function loadStats() {
@@ -1006,9 +1038,9 @@ async function loadStats() {
     });
 
     var recent = document.getElementById('statsRecent');
-    var html = '<table><tr><th>Время</th><th>Пользователь</th><th>Действие</th><th>Детали</th></tr>';
+    var html = '<table><tr><th>Время (МСК)</th><th>Пользователь</th><th>Действие</th><th>Детали</th></tr>';
     (s.recent || []).forEach(function (e) {
-      var ts = e.ts ? e.ts.replace('T', ' ').slice(0, 19) : '';
+      var ts = formatMskTime(e.ts);
       html += '<tr><td>' + esc(ts) + '</td><td>' + esc(e.user) + '</td><td>' +
               esc(ACTION_LABELS[e.action] || e.action) + '</td><td>' + esc(e.detail || '') + '</td></tr>';
     });
@@ -1026,7 +1058,16 @@ function toggleUsersPanel() {
   if (!panel) return;
   var show = panel.style.display === 'none';
   panel.style.display = show ? '' : 'none';
-  if (show) loadUsers();
+  if (show) {
+    // Закрываем панель статистики, если она была открыта
+    var statsPanel = document.getElementById('statsPanel');
+    if (statsPanel) statsPanel.style.display = 'none';
+    var statsBtn = document.getElementById('statsBtn');
+    if (statsBtn) statsBtn.classList.remove('active');
+    loadUsers();
+  }
+  var btn = document.getElementById('usersBtn');
+  if (btn) btn.classList.toggle('active', show);
 }
 
 async function loadUsers() {

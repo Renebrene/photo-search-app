@@ -604,6 +604,12 @@ html, body { height: 100%; margin: 0; }
 }
 .user-chip .role { color: #1a73e8; font-size: 11px; }
 
+/* Подсветка активной панели (пользователи / статистика) */
+#usersBtn, #statsBtn { background: #e8eaed; color: #202124; }
+#usersBtn:hover, #statsBtn:hover { background: #dadce0; }
+#usersBtn.active, #statsBtn.active { background: #1a73e8; color: #fff; }
+#usersBtn.active:hover, #statsBtn.active:hover { background: #1557b0; }
+
 /* ================= СТАТИСТИКА ================= */
 .stats-summary { display: flex; flex-wrap: wrap; gap: 8px; }
 .stat-box {

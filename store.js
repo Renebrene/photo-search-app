@@ -160,10 +160,22 @@ function loadState(username) {
   return states[String(username)] || null;
 }
 
+/** Текущее время по Москве в формате ДД.ММ.ГГГГ ЧЧ:ММ:СС */
+function moscowStamp() {
+  const parts = new Intl.DateTimeFormat('ru-RU', {
+    timeZone: 'Europe/Moscow',
+    day: '2-digit', month: '2-digit', year: 'numeric',
+    hour: '2-digit', minute: '2-digit', second: '2-digit', hour12: false
+  }).formatToParts(new Date());
+  const p = {};
+  parts.forEach(function (x) { p[x.type] = x.value; });
+  return p.day + '.' + p.month + '.' + p.year + ' ' + p.hour + ':' + p.minute + ':' + p.second;
+}
+
 /** Записать событие действия пользователя */
 function logActivity(username, action, detail) {
   activity.push({
-    ts: new Date().toISOString(),
+    ts: moscowStamp(),
     user: String(username || ''),
     action: String(action || '').slice(0, 60),
     detail: String(detail || '').slice(0, 200)
