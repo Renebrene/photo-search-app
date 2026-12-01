@@ -22,6 +22,7 @@ var deferredPrompt = null;
 var authToken = null;
 var authRole = null;
 var collectionMode = 'global';
+var showAllCollections = false;
 var activeCollections = { name: '', sheet: '' };
 var stateSaveTimer = null;
 
@@ -730,6 +731,7 @@ async function saveStateNow() {
       selectedSheets: Array.from(selSheets),
       selectedDates: Array.from(selDates),
       collectionMode: collectionMode,
+      showAllCollections: showAllCollections,
       activeCollections: activeCollections,
       results: {
         names: { html: document.getElementById('result1').innerHTML, status: document.getElementById('status1').textContent },
@@ -792,6 +794,11 @@ async function restoreState() {
       var modeSel = document.getElementById('collectionModeSelect');
       if (modeSel) modeSel.value = collectionMode;
     }
+    if (st.showAllCollections !== undefined) {
+      showAllCollections = !!st.showAllCollections;
+      var allChk = document.getElementById('showAllCollChk');
+      if (allChk) allChk.checked = showAllCollections;
+    }
     if (st.activeCollections) activeCollections = st.activeCollections;
     switchTab(st.activeTab || 'names');
 
@@ -808,8 +815,11 @@ async function loadPreferences() {
   try {
     var prefs = await fetchJSON('/api/preferences');
     collectionMode = prefs.collectionMode || 'global';
+    showAllCollections = prefs.showAllCollections === true;
     var sel = document.getElementById('collectionModeSelect');
     if (sel) sel.value = collectionMode;
+    var chk = document.getElementById('showAllCollChk');
+    if (chk) chk.checked = showAllCollections;
   } catch (e) {
     console.warn('[loadPreferences]', e.message);
   }
@@ -835,10 +845,27 @@ async function changeCollectionMode() {
   }
 }
 
+async function changeShowAllCollections() {
+  var chk = document.getElementById('showAllCollChk');
+  showAllCollections = chk ? chk.checked : false;
+  try {
+    await fetch('/api/preferences', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ showAllCollections: showAllCollections })
+    });
+    await Promise.all([loadCollections('name'), loadCollections('sheet')]);
+    setFooter(showAllCollections ? 'Показаны все подборки' : 'Показаны подборки текущего месяца', false);
+    scheduleSaveState();
+  } catch (e) {
+    setFooter('❌ Ошибка сохранения настроек подборок: ' + e.message, true);
+  }
+}
+
 async function loadCollections(kind) {
   try {
     var url = '/api/collections';
-    if (collectionMode === 'month') {
+    if (!showAllCollections) {
       var monthSel = document.getElementById('monthSelect');
       if (monthSel && monthSel.value) url += '?monthId=' + encodeURIComponent(monthSel.value);
     }
@@ -851,7 +878,7 @@ async function loadCollections(kind) {
       var o = document.createElement('option');
       o.value = c.id;
       o.textContent = c.name + ' (' + c.values.length + ')' +
-        (collectionMode !== 'month' && c.monthName ? ' [' + c.monthName + ']' : '');
+        (showAllCollections && c.monthName ? ' [' + c.monthName + ']' : '');
       sel.appendChild(o);
     });
     if (prev && Array.from(sel.options).some(function (o) { return o.value === prev; })) sel.value = prev;

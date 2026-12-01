@@ -49,7 +49,18 @@ function getUsers() {
 function getUser(username) {
   const u = users[String(username || '')];
   if (!u) return null;
-  return Object.assign({}, u, { collectionMode: u.collectionMode === 'month' ? 'month' : 'global' });
+  return Object.assign({}, u, {
+    collectionMode: u.collectionMode === 'month' ? 'month' : 'global',
+    showAllCollections: u.showAllCollections === true
+  });
+}
+
+function setShowAllCollections(username, value) {
+  const u = users[String(username || '')];
+  if (!u) return { ok: false, error: 'Пользователь не найден' };
+  u.showAllCollections = value === true || value === '1' || value === 'true';
+  writeJSON(USERS_FILE, users);
+  return { ok: true, showAllCollections: u.showAllCollections };
 }
 
 function setCollectionMode(username, mode) {
@@ -145,7 +156,7 @@ function loadState(username) {
 }
 
 module.exports = {
-  load, getUsers, getUser, setCollectionMode, addUser, deleteUser,
+  load, getUsers, getUser, setCollectionMode, setShowAllCollections, addUser, deleteUser,
   listCollections, addCollection, deleteCollection,
   saveState, loadState
 };

@@ -136,15 +136,28 @@ app.post('/api/users/delete', requireAuth, requireAdmin, (req, res) => {
 /* ================= НАСТРОЙКИ ПОЛЬЗОВАТЕЛЯ ================= */
 app.get('/api/preferences', requireAuth, (req, res) => {
   const user = store.getUser(req.session.user.username) || {};
-  res.json({ collectionMode: user.collectionMode || 'global' });
+  res.json({
+    collectionMode: user.collectionMode || 'global',
+    showAllCollections: user.showAllCollections === true
+  });
 });
 
 app.post('/api/preferences', requireAuth, (req, res) => {
-  const mode = (req.body || {}).collectionMode;
-  const r = store.setCollectionMode(req.session.user.username, mode);
-  if (!r.ok) return res.status(400).json({ error: r.error });
-  req.session.user.collectionMode = r.collectionMode;
-  res.json(r);
+  const body = req.body || {};
+  const out = {};
+  if (body.collectionMode !== undefined) {
+    const r = store.setCollectionMode(req.session.user.username, body.collectionMode);
+    if (!r.ok) return res.status(400).json({ error: r.error });
+    out.collectionMode = r.collectionMode;
+    req.session.user.collectionMode = r.collectionMode;
+  }
+  if (body.showAllCollections !== undefined) {
+    const r = store.setShowAllCollections(req.session.user.username, body.showAllCollections);
+    if (!r.ok) return res.status(400).json({ error: r.error });
+    out.showAllCollections = r.showAllCollections;
+    req.session.user.showAllCollections = r.showAllCollections;
+  }
+  res.json(out);
 });
 
 /* ================= ИМЕНОВАННЫЕ ПОДБОРКИ ================= */
