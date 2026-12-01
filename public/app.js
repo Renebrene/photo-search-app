@@ -21,7 +21,6 @@ var dateTimer = null;
 var deferredPrompt = null;
 var authToken = null;
 var authRole = null;
-var collectionMode = 'global';
 var showAllCollections = false;
 var activeCollections = { name: '', sheet: '' };
 var stateSaveTimer = null;
@@ -730,7 +729,6 @@ async function saveStateNow() {
       selectedNames: Array.from(selNames),
       selectedSheets: Array.from(selSheets),
       selectedDates: Array.from(selDates),
-      collectionMode: collectionMode,
       showAllCollections: showAllCollections,
       activeCollections: activeCollections,
       results: {
@@ -789,11 +787,6 @@ async function restoreState() {
       }
     }
     LAST_EXPORT = st.lastExport || null;
-    if (st.collectionMode) {
-      collectionMode = st.collectionMode;
-      var modeSel = document.getElementById('collectionModeSelect');
-      if (modeSel) modeSel.value = collectionMode;
-    }
     if (st.showAllCollections !== undefined) {
       showAllCollections = !!st.showAllCollections;
       var allChk = document.getElementById('showAllCollChk');
@@ -814,34 +807,11 @@ async function restoreState() {
 async function loadPreferences() {
   try {
     var prefs = await fetchJSON('/api/preferences');
-    collectionMode = prefs.collectionMode || 'global';
     showAllCollections = prefs.showAllCollections === true;
-    var sel = document.getElementById('collectionModeSelect');
-    if (sel) sel.value = collectionMode;
     var chk = document.getElementById('showAllCollChk');
     if (chk) chk.checked = showAllCollections;
   } catch (e) {
     console.warn('[loadPreferences]', e.message);
-  }
-}
-
-async function changeCollectionMode() {
-  var sel = document.getElementById('collectionModeSelect');
-  var mode = sel ? sel.value : 'global';
-  try {
-    await fetch('/api/preferences', {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ collectionMode: mode })
-    });
-    collectionMode = mode;
-    await Promise.all([loadCollections('name'), loadCollections('sheet')]);
-    setFooter(mode === 'month'
-      ? 'Подборки привязаны к месяцу'
-      : 'Подборки общие — выбор загружает нужный месяц', false);
-    scheduleSaveState();
-  } catch (e) {
-    setFooter('❌ Ошибка смены логики подборок: ' + e.message, true);
   }
 }
 
@@ -924,9 +894,9 @@ async function applyCollection(kind, id) {
     var c = all.filter(function (x) { return x.id === id; })[0];
     if (!c) return;
 
+    // Выбор подборки всегда загружает месяц, к которому она создана
     var monthSel = document.getElementById('monthSelect');
-    // В "общем" режиме подборка сама переключает месяц, к которому она создана
-    if (collectionMode !== 'month' && c.monthId && monthSel && c.monthId !== monthSel.value) {
+    if (c.monthId && monthSel && c.monthId !== monthSel.value) {
       await loadScope(c.monthId);
       monthSel.value = c.monthId;
     }
@@ -948,9 +918,9 @@ async function applyCollection(kind, id) {
   }
 }
 
-/** В режиме "привязаны к месяцу" подборки текущего месяца загружаются вместе с ним */
+/** Подборки текущего месяца загружаются вместе с ним (только когда показан список месяца) */
 async function applyMonthCollections() {
-  if (collectionMode !== 'month') return;
+  if (showAllCollections) return;
   var kinds = ['name', 'sheet'];
   for (var i = 0; i < kinds.length; i++) {
     var kind = kinds[i];
