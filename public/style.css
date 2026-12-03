@@ -604,6 +604,52 @@ html, body { height: 100%; margin: 0; }
 }
 .user-chip .role { color: #1a73e8; font-size: 11px; }
 
+/* ================= ОДИНАКОВАЯ ВЫСОТА ФИЛЬТРА И РЕЗУЛЬТАТА ================= */
+/* Оба модуля растягиваются до низа видимой части сайта (над подвалом).
+   Внутри модуля прокручиваемая область занимает всё место, а нижние
+   элементы (подборки, статус, кнопка экспорта) остаются прижатыми вниз. */
+#mainApp .tab-panel.active {
+  display: flex;
+  flex-direction: column;
+  flex: 1 1 auto;
+  min-height: 0;
+}
+#mainApp .tab-panel.active .modules-row2 {
+  flex: 1 1 auto;
+  min-height: 0;
+  overflow: hidden;
+}
+#mainApp .modules-row2 .module {
+  height: 100%;
+  min-height: 0;
+}
+#mainApp .modules-row2 .module .listbox,
+#mainApp .modules-row2 .module:has(.collections-row) .listbox {
+  flex: 1 1 auto;
+  height: auto;
+  min-height: 60px;
+  overflow-y: auto;
+}
+#mainApp .modules-row2 .module .result-box,
+#mainApp .modules-row2 .module #result1,
+#mainApp .modules-row2 .module #result2,
+#mainApp .modules-row2 .module #result3 {
+  flex: 1 1 auto;
+  height: auto;
+  max-height: none;
+  min-height: 60px;
+  overflow: auto;
+}
+#mainApp .modules-row2 .module .collections-row,
+#mainApp .modules-row2 .module .status,
+#mainApp .modules-row2 .module .export-btn {
+  flex: 0 0 auto;
+}
+@media (max-width: 900px) {
+  #mainApp .tab-panel.active .modules-row2 { overflow: auto; }
+  #mainApp .modules-row2 .module { min-height: 360px; }
+}
+
 /* Подсветка активной панели (пользователи / статистика) */
 #usersBtn, #statsBtn { background: #e8eaed; color: #202124; }
 #usersBtn:hover, #statsBtn:hover { background: #dadce0; }
