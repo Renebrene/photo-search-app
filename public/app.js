@@ -358,9 +358,9 @@ async function loadScope(scope, fresh) {
       statusEl.innerText = 'Файлов в выборке: ' + CUR.months.length;
     }
     // Очищаем результаты всех трёх вкладок: они должны строиться из свежего CUR
-    clearName();
-    clearSheet();
-    clearDates();
+    clearName({ silent: true });
+    clearSheet({ silent: true });
+    clearDates({ silent: true });
   } catch (e) {
     stop();
     showError(statusEl, 'Ошибка загрузки данных', e.message, function () { loadScope(scope, fresh); });
@@ -373,9 +373,6 @@ function onMonthChange() {
   console.log('[onMonthChange] selected month:', v);
   if (v === 'ALL' && !confirm('Загрузить ВСЕ месяцы сразу? Первая загрузка может занять минуту.')) {
     sel.value = LAST_SCOPE || (sel.options.length ? sel.options[0].value : v);
-    // For browser service worker cache refresh — this won't affect server-side memory cache
-    // The server's 10-minute cache is independent of this
-    console.log('[onMonthChange] loading scope:', v, 'from', typeof navigator === 'undefined' ? 'server' : 'client'); 
     return;
   }
   return loadScope(v).then(function () {
@@ -570,14 +567,15 @@ function searchByName() {
   logClientAction('search', 'названия: ' + (useSelection ? 'выбрано ' + selNames.size : q));
 }
 
-function clearName() {
+function clearName(opts) {
+  var silent = opts && opts.silent;
   document.getElementById('nameInput').value = '';
   document.getElementById('result1').innerHTML = '';
   document.getElementById('status1').innerText = '';
   selNames = new Set();
   renderList('nameListBox', NAME_ITEMS, '', selNames, 'name');
   LAST_EXPORT = null;
-  scheduleSaveState();
+  if (!silent) scheduleSaveState();
 }
 
 /* ================= ПОИСК ПО АДРЕСУ ================= */
@@ -637,14 +635,15 @@ function searchBySheet(showAll) {
   logClientAction('search', 'адреса: ' + (useSelection ? 'выбрано ' + selSheets.size : q));
 }
 
-function clearSheet() {
+function clearSheet(opts) {
+  var silent = opts && opts.silent;
   document.getElementById('sheetInput').value = '';
   document.getElementById('result2').innerHTML = '';
   document.getElementById('status2').innerText = '';
   selSheets = new Set();
   renderList('sheetListBox', SHEET_ITEMS, '', selSheets, 'sheet');
   LAST_EXPORT = null;
-  scheduleSaveState();
+  if (!silent) scheduleSaveState();
 }
 
 /* ================= ПОИСК ПО ДАТАМ ================= */
@@ -704,14 +703,15 @@ function searchByDates() {
   logClientAction('search', 'даты: ' + (useSelection ? 'выбрано ' + selDates.size : q));
 }
 
-function clearDates() {
+function clearDates(opts) {
+  var silent = opts && opts.silent;
   document.getElementById('dateInput').value = '';
   document.getElementById('result3').innerHTML = '';
   document.getElementById('status3').innerText = '';
   selDates = new Set();
   renderList('dateListBox', DATE_ITEMS, '', selDates, 'date');
   LAST_EXPORT = null;
-  scheduleSaveState();
+  if (!silent) scheduleSaveState();
 }
 
 /* ================= ВКЛАДКИ ================= */

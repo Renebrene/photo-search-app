@@ -45,6 +45,22 @@ function load() {
   console.log('[store] пользователей: ' + Object.keys(users).length + ', событий: ' + activity.length);
 }
 
+function normalizeUsername(username) {
+  return String(username || '').trim();
+}
+
+function findUserKey(username) {
+  const name = normalizeUsername(username);
+  if (!name) return null;
+  if (Object.prototype.hasOwnProperty.call(users, name)) return name;
+  const lower = name.toLowerCase();
+  const keys = Object.keys(users);
+  for (let i = 0; i < keys.length; i++) {
+    if (keys[i].toLowerCase() === lower) return keys[i];
+  }
+  return null;
+}
+
 function getUsers() {
   return Object.keys(users).map(function (u) {
     return { username: u, role: users[u].role || 'user' };
@@ -52,16 +68,19 @@ function getUsers() {
 }
 
 function getUser(username) {
-  const u = users[String(username || '')];
+  const key = findUserKey(username);
+  const u = key ? users[key] : null;
   if (!u) return null;
   return Object.assign({}, u, {
+    username: key,
     collectionMode: u.collectionMode === 'month' ? 'month' : 'global',
     showAllCollections: u.showAllCollections === true
   });
 }
 
 function setShowAllCollections(username, value) {
-  const u = users[String(username || '')];
+  const key = findUserKey(username);
+  const u = key ? users[key] : null;
   if (!u) return { ok: false, error: 'Пользователь не найден' };
   u.showAllCollections = value === true || value === '1' || value === 'true';
   writeJSON(USERS_FILE, users);
@@ -69,7 +88,8 @@ function setShowAllCollections(username, value) {
 }
 
 function setCollectionMode(username, mode) {
-  const u = users[String(username || '')];
+  const key = findUserKey(username);
+  const u = key ? users[key] : null;
   if (!u) return { ok: false, error: 'Пользователь не найден' };
   u.collectionMode = mode === 'month' ? 'month' : 'global';
   writeJSON(USERS_FILE, users);
@@ -77,10 +97,12 @@ function setCollectionMode(username, mode) {
 }
 
 function addUser(username, password, role) {
-  const name = String(username || '').trim();
+  const name = normalizeUsername(username);
   if (!name) return { ok: false, error: 'Укажите логин' };
+  if (name.length > 64) return { ok: false, error: 'Логин слишком длинный (макс. 64 символа)' };
   if (!password) return { ok: false, error: 'Укажите пароль' };
-  if (users[name]) return { ok: false, error: 'Такой пользователь уже существует' };
+  if (String(password).length > 128) return { ok: false, error: 'Пароль слишком длинный (макс. 128 символов)' };
+  if (findUserKey(name)) return { ok: false, error: 'Такой пользователь уже существует' };
   users[name] = {
     password: String(password),
     role: role === 'admin' ? 'admin' : 'user',
@@ -91,8 +113,8 @@ function addUser(username, password, role) {
 }
 
 function deleteUser(username) {
-  const name = String(username || '').trim();
-  if (!users[name]) return { ok: false, error: 'Пользователь не найден' };
+  const name = findUserKey(username);
+  if (!name || !users[name]) return { ok: false, error: 'Пользователь не найден' };
   // Нельзя удалить последнего администратора
   const admins = Object.keys(users).filter(function (u) { return users[u].role === 'admin'; });
   if (users[name].role === 'admin' && admins.length <= 1) {
@@ -107,8 +129,13 @@ function deleteUser(username) {
   return { ok: true };
 }
 
+function canonicalUsername(username) {
+  return findUserKey(username) || normalizeUsername(username);
+}
+
 function listCollections(username, monthId) {
-  const arr = collections[String(username)] || [];
+  const key = canonicalUsername(username);
+  const arr = collections[key] || [];
   const all = Array.isArray(arr) ? arr : [];
   if (monthId) {
     return all.filter(function (c) { return !c.monthId || c.monthId === monthId; });
@@ -117,7 +144,8 @@ function listCollections(username, monthId) {
 }
 
 function addCollection(username, kind, name, values, monthId, monthName) {
-  const arr = listCollections(username);
+  const key = canonicalUsername(username);
+  const arr = listCollections(key);
   const cleanName = String(name || '').trim().slice(0, 80);
   if (!cleanName) return { ok: false, error: 'Укажите название подборки' };
   // Имя подборки уникально в пределах пользователя (без учёта регистра)
@@ -138,26 +166,31 @@ function addCollection(username, kind, name, values, monthId, monthName) {
     createdAt: new Date().toISOString()
   };
   arr.unshift(item);
-  collections[String(username)] = arr;
+  collections[key] = arr;
   writeJSON(COLLECTIONS_FILE, collections);
   return { ok: true, collection: item };
 }
 
 function deleteCollection(username, id) {
-  const arr = listCollections(username).filter(function (c) { return c.id !== id; });
-  collections[String(username)] = arr;
+  const key = canonicalUsername(username);
+  const arr = listCollections(key);
+  const exists = arr.some(function (c) { return c.id === id; });
+  if (!exists) return { ok: false, error: 'Подборка не найдена' };
+  collections[key] = arr.filter(function (c) { return c.id !== id; });
   writeJSON(COLLECTIONS_FILE, collections);
   return { ok: true };
 }
 
 function saveState(username, state) {
-  states[String(username)] = state || {};
+  const key = canonicalUsername(username);
+  states[key] = state || {};
   writeJSON(STATE_FILE, states);
   return { ok: true };
 }
 
 function loadState(username) {
-  return states[String(username)] || null;
+  const key = canonicalUsername(username);
+  return states[key] || null;
 }
 
 /** Текущее время по Москве в формате ДД.ММ.ГГГГ ЧЧ:ММ:СС */

@@ -86,15 +86,16 @@ app.post('/api/login', (req, res) => {
     return res.status(400).json({ error: 'Укажите логин и пароль.' });
   }
   const user = store.getUser(username);
-  if (!user || user.password !== password) {
+  if (!user || user.password !== String(password)) {
     return res.status(401).json({ error: 'Неверный логин или пароль.' });
   }
+  const canonicalName = user.username || String(username).trim();
   req.session.user = {
-    username,
+    username: canonicalName,
     role: user.role || 'user',
     collectionMode: user.collectionMode || 'global'
   };
-  store.logActivity(username, 'login', 'Вход в систему');
+  store.logActivity(canonicalName, 'login', 'Вход в систему');
   res.json({ success: true, user: req.session.user });
 });
 
@@ -200,7 +201,8 @@ app.post('/api/collections', requireAuth, (req, res) => {
 app.post('/api/collections/delete', requireAuth, (req, res) => {
   const { id } = req.body || {};
   const r = store.deleteCollection(req.session.user.username, id);
-  if (r.ok) store.logActivity(req.session.user.username, 'collection_delete', id);
+  if (!r.ok) return res.status(404).json({ error: r.error || 'Подборка не найдена' });
+  store.logActivity(req.session.user.username, 'collection_delete', id);
   res.json(r);
 });
 
@@ -380,12 +382,19 @@ app.get('/api/getData', requireAuth, async (req, res) => {
     const params = { scope };
     if (fresh) params.fresh = '1';   // GAS сбросит свой 6-часовой кэш перед чтением
     const result = await callAppsScript('getData', params);
+    if (result && result.error && !result.months) {
+      const msg = String(result.error);
+      const status = /не найден|not found/i.test(msg) ? 404 : 400;
+      return res.status(status).json({ error: msg });
+    }
     if (result && result.months) db.saveMonth(scope, result);
     console.log('[getData ' + String(scope).slice(0, 8) + '] (из Apps Script) ' + ((Date.now() - t0) / 1000).toFixed(2) + 's');
     res.json(result);
   } catch (e) {
     console.log('[getData] FAIL ' + ((Date.now() - t0) / 1000).toFixed(2) + 's: ' + e.message);
-    res.status(500).json({ error: 'Ошибка при получении данных: ' + e.message });
+    const msg = String(e.message || '');
+    const status = /не найден|not found/i.test(msg) ? 404 : (/invalid|неверн|некоррект/i.test(msg) ? 400 : 500);
+    res.status(status).json({ error: 'Ошибка при получении данных: ' + msg });
   }
 });
 
